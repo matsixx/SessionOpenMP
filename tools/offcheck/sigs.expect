@@ -30,3 +30,10 @@ SIG_SET_PHYS_VELOCITY  2   # UPrimitiveComponent::SetPhysicsAngularVelocityInRad
                   # Epic PDB 2026-09-18: 0x2ed85a0 = angular, 0x2ed85f0 = linear; Steam 0x2e9b080 / 0x2e9b0d0,
                   # the same order and the same 0x50 apart. ORDER MATTERS: flipped, a thrown board spins madly
                   # and goes nowhere (same arguments, so nothing crashes). Re-verify after any update.
+SIG_INERTIA_TWIN  2   # FBodyInstance::GetBodyInertiaTensor and ::GetUnrealWorldAngularVelocityInRadians share
+                      # their opening (flip_study.cpp). NOT order-dependent: the angular-velocity one is taken from
+                      # the E8 call inside ApplyPIDRotation (+0x6c) and the inertia is whichever match is NOT it.
+                      # Epic 0x2e4d360 (inertia) / 0x2e4f350 (angvel); Steam 0x2e0fdc0 / 0x2e11db0. Measurement only.
+SIG_ADDFORCE_TWIN  2   # flip_study.cpp's copy of SIG_ADDFORCE (the same bytes, the same bet): first match =
+                       # FBodyInstance::AddForce, second = AddTorqueInRadians. flip_study also REFUSES the match if it
+                       # equals the AddTorqueInRadians taken from the E8 inside ApplyPIDRotation. Measurement only.

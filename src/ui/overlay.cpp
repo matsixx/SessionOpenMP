@@ -441,17 +441,103 @@ static void post(OvAction a) { InterlockedExchange(&g_pending, (LONG)a); }
 // The api struct hands the guest widget calls that run in OUR ImGui context; the guest never
 // links ImGui. Registration may arrive from any thread; drawing happens on the render thread
 // under the same mutex, so a mid-registration draw can never see a half-written entry.
-static void extText(const char* s)         { if (s) ImGui::TextUnformatted(s); }
-static void extTextDisabled(const char* s) { if (s) ImGui::TextDisabled("%s", s); }
-static void extTextWrapped(const char* s)  { if (s) ImGui::TextWrapped("%s", s); }
-static void extSeparator(void)             { ImGui::Separator(); }
-static void extSameLine(void)              { ImGui::SameLine(); }
-static bool extCheckbox(const char* l, bool* v)  { return (l && v) ? ImGui::Checkbox(l, v) : false; }
-static bool extSliderFloat(const char* l, float* v, float lo, float hi, const char* f)
-                                           { return (l && v) ? ImGui::SliderFloat(l, v, lo, hi, f ? f : "%.3f") : false; }
-static void extIndent(void)                { ImGui::Indent(); }
-static void extUnindent(void)              { ImGui::Unindent(); }
-static bool extButton(const char* l)       { return l ? ImGui::Button(l) : false; }
+//
+// COMPACT ROWS. A guest writes every setting the same way --
+//     Checkbox / SliderFloat / Button;   SameLine();   TextDisabled("(what it does)");
+// -- and drawn literally those descriptions are most of the text in its tab: the settings are hard to
+// find among them and the long ones run off the window. So the host reads that three-call shape as ONE
+// row. The description becomes the control's hover text; with "Show descriptions" on (mp_prefs) it stays
+// on the row when it fits and wraps underneath when it does not. The SameLine is therefore DEFERRED until
+// the next call says what it was for: anything but TextDisabled flushes it as a real SameLine, so two
+// controls on one line still work.
+static bool g_extAfterCtl = false;     // the last call drew a control
+static bool g_extHintNext = false;     // ...and SameLine followed it: the next TextDisabled describes it
+static bool g_extCtlHover = false;     // that control is hovered and at rest (the tooltip timing rule)
+static void extFlush(void) {
+    if (g_extHintNext) ImGui::SameLine();
+    g_extAfterCtl = g_extHintNext = false;
+}
+static void extCtlDone(void) {
+    g_extCtlHover = ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && !ImGui::IsItemActive();
+    g_extAfterCtl = true; g_extHintNext = false;
+}
+// The hover text is drawn on the window's own viewport rather than as an ImGui tooltip: with the F1
+// pop-out on, a tooltip that does not fit inside the popped window becomes a platform window of its own,
+// created and destroyed on every hover. A few vertices on the foreground list cannot do that.
+static void extHoverText(const char* s) {
+    const ThemePalette& T = Theme();
+    const ImGuiViewport* vp = ImGui::GetWindowViewport();
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float fs = ImGui::GetFontSize(), pad = fs * 0.45f;
+    float wrap = fs * 26.0f;
+    if (wrap > vp->Size.x - 2.0f * pad - 8.0f) wrap = vp->Size.x - 2.0f * pad - 8.0f;
+    if (wrap < fs * 6.0f) return;                              // no room to say anything
+    const ImVec2 ts = ImGui::CalcTextSize(s, nullptr, false, wrap);
+    const ImVec2 sz(ts.x + 2.0f * pad, ts.y + 2.0f * pad);
+    ImVec2 at(mouse.x + fs * 0.7f, mouse.y + fs * 0.9f);
+    if (at.x + sz.x > vp->Pos.x + vp->Size.x - 4.0f) at.x = vp->Pos.x + vp->Size.x - 4.0f - sz.x;
+    if (at.y + sz.y > vp->Pos.y + vp->Size.y - 4.0f) at.y = mouse.y - sz.y - fs * 0.4f;   // above the cursor
+    if (at.x < vp->Pos.x + 4.0f) at.x = vp->Pos.x + 4.0f;
+    if (at.y < vp->Pos.y + 4.0f) at.y = vp->Pos.y + 4.0f;
+    ImDrawList* dl = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
+    const ImVec2 br(at.x + sz.x, at.y + sz.y);
+    dl->AddRectFilled(at, br, ImGui::GetColorU32(ImVec4(0.13f, 0.13f, 0.15f, 1.0f)));
+    dl->AddRect(at, br, ImGui::GetColorU32(T.rule));
+    dl->AddText(ImGui::GetFont(), fs, ImVec2(at.x + pad, at.y + pad), ImGui::GetColorU32(T.text), s, nullptr, wrap);
+}
+static void extDescription(const char* s) {
+    char b[512];                                               // "(what it does)" -> what it does
+    size_t n = strlen(s);
+    if (n >= 2 && s[0] == '(' && s[n - 1] == ')') { s++; n -= 2; }
+    if (n >= sizeof(b)) n = sizeof(b) - 1;
+    memcpy(b, s, n); b[n] = 0;
+    if (!MpPrefs_F1Descriptions()) { if (g_extCtlHover) extHoverText(b); return; }
+    ImGui::SameLine();
+    if (ImGui::CalcTextSize(b).x <= ImGui::GetContentRegionAvail().x) { ImGui::TextDisabled("%s", b); return; }
+    ImGui::NewLine();                                          // no room beside the control: wrapped underneath
+    ImGui::Indent();
+    ImGui::PushTextWrapPos(0.0f); ImGui::TextDisabled("%s", b); ImGui::PopTextWrapPos();
+    ImGui::Unindent();
+}
+static void extText(const char* s)         { extFlush(); if (s) ImGui::TextUnformatted(s); }
+static void extTextDisabled(const char* s) {
+    if (!s) { extFlush(); return; }
+    if (g_extHintNext) { g_extAfterCtl = g_extHintNext = false; extDescription(s); return; }
+    extFlush();
+    ImGui::PushTextWrapPos(0.0f); ImGui::TextDisabled("%s", s); ImGui::PopTextWrapPos();
+}
+static void extTextWrapped(const char* s)  { extFlush(); if (s) ImGui::TextWrapped("%s", s); }
+static void extSeparator(void)             { extFlush(); ImGui::Separator(); }
+static void extSameLine(void) {
+    if (g_extAfterCtl) { g_extAfterCtl = false; g_extHintNext = true; return; }   // decided by the next call
+    extFlush(); ImGui::SameLine();
+}
+static bool extCheckbox(const char* l, bool* v) {
+    extFlush();
+    if (!(l && v)) return false;
+    const bool ch = ImGui::Checkbox(l, v);
+    extCtlDone();
+    return ch;
+}
+// A fixed, compact slider with its name straight after it. ImGui's default gives the slider two thirds of
+// the window, which on a wide window puts the value and the name it belongs to half a screen apart.
+static bool extSliderFloat(const char* l, float* v, float lo, float hi, const char* f) {
+    extFlush();
+    if (!(l && v)) return false;
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+    const bool ch = ImGui::SliderFloat(l, v, lo, hi, f ? f : "%.3f");
+    extCtlDone();
+    return ch;
+}
+static void extIndent(void)                { extFlush(); ImGui::Indent(); }
+static void extUnindent(void)              { extFlush(); ImGui::Unindent(); }
+static bool extButton(const char* l) {
+    extFlush();
+    if (!l) return false;
+    const bool hit = ImGui::Button(l);
+    extCtlDone();
+    return hit;
+}
 // A guest's collapsible group. The open/closed state is ImGui's own, keyed by the label, so it
 // persists for the session without the host storing anything.
 //
@@ -463,13 +549,20 @@ static bool extButton(const char* l)       { return l ? ImGui::Button(l) : false
 static int  g_extGroupDepth = 0;
 static bool g_extGroupOpen  = false;     // was the OUTER group open? EndGroup needs it to un-indent
 static bool extBeginGroup(const char* l) {
+    extFlush();
     if (!l) return false;
     if (g_extGroupDepth++ > 0) return true;                  // nested: no header, body still drawn
+    // A band clearly lighter than a row's field, and full-strength text: the categories are how the tab
+    // is navigated, and at the theme's field colour they read as one more row.
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(1.0f, 1.0f, 1.0f, 0.13f));
+    ImGui::PushStyleColor(ImGuiCol_Text,   ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     g_extGroupOpen = ImGui::CollapsingHeader(l);
+    ImGui::PopStyleColor(2);
     if (g_extGroupOpen) ImGui::Indent();
     return g_extGroupOpen;
 }
 static void extEndGroup(void) {
+    extFlush();
     if (g_extGroupDepth <= 0) return;                        // unbalanced guest: ignore, never fault
     if (--g_extGroupDepth == 0 && g_extGroupOpen) {
         ImGui::Unindent();
@@ -523,9 +616,22 @@ static void drawExtTabs() {
         if (s.dead) continue;
         if (!ImGui::BeginTabItem(s.title)) continue;
         ImGui::Spacing();
+        // Where the descriptions go (see COMPACT ROWS above), switchable where it can be compared live.
+        bool desc = MpPrefs_F1Descriptions() != 0;
+        if (ImGui::Checkbox("Show descriptions##ompextdesc", &desc)) MpPrefs_SetF1Descriptions(desc ? 1 : 0);
+        if (!desc) { ImGui::SameLine(); ImGui::TextDisabled("hover a setting to read what it does"); }
+        ImGui::Spacing();
+        // Rows a little closer together than the host's own tabs: a guest tab is a long list.
+        const ImGuiStyle& sty = ImGui::GetStyle();
+        const float gsc = ImGui::GetIO().FontGlobalScale > 0.01f ? ImGui::GetIO().FontGlobalScale : 1.0f;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,  ImVec2(sty.ItemSpacing.x,  3.0f * gsc));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(sty.FramePadding.x, 2.0f * gsc));
+        g_extAfterCtl = g_extHintNext = false;
         const bool ok = extCallGuarded(s.draw, s.user);
+        g_extAfterCtl = g_extHintNext = false;           // a row the guest left half-described
         while (g_extGroupDepth > 0) extEndGroup();       // whatever the guest left open
         g_extGroupDepth = 0; g_extGroupOpen = false;
+        ImGui::PopStyleVar(2);
         if (!ok) {
             s.dead = true;   // drawn never again; the game outlives the guest's bug
             ovlogf("[overlay] menu extension \"%s\" FAULTED -- disabled for this run", s.title);
@@ -659,6 +765,15 @@ static void buildUI() {
     ImGui::SetNextWindowSize(ImVec2(560, 470), ImGuiCond_FirstUseEver);
     // Same look as the chat box and the pause menu (theme.h), so the mod's surfaces read as one.
     Theme_Push(true);
+    // This window is pages of small text over a moving game: nearly opaque (the shared solid panel still
+    // shows shapes through it), and in the face baked at the size it is drawn.
+    ImVec4 f1Bg = Theme().panelSolid; f1Bg.w = 0.98f;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, f1Bg);
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, f1Bg);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, f1Bg);
+    ImGui::PushStyleColor(ImGuiCol_TitleBgCollapsed, f1Bg);
+    ImFont* const f1Font = Theme_CrispFont();
+    if (f1Font) ImGui::PushFont(f1Font);
     const bool panelOpen = ImGui::Begin("SessionOpenMP  (F1 closes)");
     {
         const bool popped = (ImGui::GetWindowViewport() != ImGui::GetMainViewport());
@@ -1156,6 +1271,8 @@ static void buildUI() {
         ImGui::TextDisabled("Everyone keeps playing their own game -- nobody is a server.");
     }
     ImGui::End();
+    if (f1Font) ImGui::PopFont();
+    ImGui::PopStyleColor(4);
     Theme_Pop();
 }
 

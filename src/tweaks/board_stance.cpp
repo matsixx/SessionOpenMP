@@ -117,6 +117,7 @@ static int g_landStep     = 1;                            // StanceLandStep -- s
 static int g_landPivotMs  = 140;                          // StanceLandPivotMs -- one pivot of a swivel
 static int g_landAnim     = 1;                            // StanceLandAnimFix (ini only) -- see THE ANIMATION LANDS IN THE STANCE YOU ROLL AWAY IN
 static int g_airCatch     = 1;                            // StanceLandCatchInAir (ini only) -- see CATCHING INTO THE LANDING
+static int g_catchEaseMs  = 300;                          // StanceLandCatchEaseMs -- the game's catch, then this long into the landing
 static int g_landFix      = 1;                            // StanceLandFixed -- the landing also for a stance left at zero (505)
 static int g_landLeanPct  = 50;                           // StanceLandLeanPct -- the deck's lean on its trucks off a drop (511)
 static int g_landImpactPct = 100;                         // StanceLandImpactPct -- the feet take the landing (512); 0 = they stay put
@@ -152,6 +153,7 @@ void Stance_ReadConfig(const char* buf) {
     g_landPivotMs  = clampI(TwkIniInt(buf, "StanceLandPivotMs", 140), 80, 300);
     g_landAnim     = TwkIniInt(buf, "StanceLandAnimFix", 1) ? 1 : 0;
     g_airCatch     = TwkIniInt(buf, "StanceLandCatchInAir", 1) ? 1 : 0;
+    g_catchEaseMs  = clampI(TwkIniInt(buf, "StanceLandCatchEaseMs", 300), 0, 1500);
     g_landFix      = TwkIniInt(buf, "StanceLandFixed", 1) ? 1 : 0;
     g_landLeanPct  = clampI(TwkIniInt(buf, "StanceLandLeanPct", 50), 0, 100);
     g_landImpactPct = clampI(TwkIniInt(buf, "StanceLandImpactPct", 100), 0, 200);
@@ -174,6 +176,7 @@ void Stance_SaveConfig(char* buf, size_t cap) {
     TwkIniSetInt(buf, cap, "StanceLandPivotMs",     g_landPivotMs);
     TwkIniSetInt(buf, cap, "StanceLandAnimFix",     g_landAnim);
     TwkIniSetInt(buf, cap, "StanceLandCatchInAir",  g_airCatch);
+    TwkIniSetInt(buf, cap, "StanceLandCatchEaseMs", g_catchEaseMs);
     TwkIniSetInt(buf, cap, "StanceLandFixed",       g_landFix);
     TwkIniSetInt(buf, cap, "StanceLandLeanPct",     g_landLeanPct);
     TwkIniSetInt(buf, cap, "StanceLandImpactPct",   g_landImpactPct);
@@ -184,7 +187,7 @@ void Stance_SaveConfig(char* buf, size_t cap) {
 static void CentreSet(int k) { for (int i = 0; i < S_N; i++) g_set[k][i] = 0; TwkMarkDirty(); }
 static void DefaultLanding() {
     g_landOn = 1; g_landFix = 1; g_landLeanPct = 50; g_landImpactPct = 100; g_landHoldMs = 250; g_landReturnMs = 300;
-    g_landVarMm = 30; g_landStep = 1; g_landPivotMs = 140;
+    g_landVarMm = 30; g_landStep = 1; g_landPivotMs = 140; g_catchEaseMs = 300;
     for (int t = 0; t < LT_N; t++) for (int i = 0; i < L_N; i++) g_land[t][i] = kLandDef[i];
     TwkMarkDirty();
 }
@@ -1257,7 +1260,8 @@ void Stance_AddOffset(void* a, bool riding, float dt, float dL[3], float dR[3]) 
     const bool xferLanding = touchdown && a && twkF(a, AN_STANCE_XFER) > 0.5f;
     static bool s_landXfer = false;                  // the landing now running is a 180
     if (touchdown) s_landXfer = xferLanding;
-    // CATCHING INTO THE LANDING (504). "Right now it does base game catch then lands, then feet move into
+    // CATCHING INTO THE LANDING (504). The landing starts at the catch, but the game's own catch plays first and
+    // each foot eases into the landing after it (s_airW below). "Right now it does base game catch then lands, then feet move into
     // place quickly." The 503 air log: in a flip trick the game's catch STARTS ~0.30 s after takeoff
     // (CatchOrientState set, each foot's catch info assigned at ratio 0), the flip ends ~0.38 s with one foot
     // caught (ratio 1.00) and the other at 0.07, and touchdown follows ~0.50 s with that one still blending
@@ -1400,16 +1404,28 @@ void Stance_AddOffset(void* a, bool riding, float dt, float dL[3], float dR[3]) 
             }
         }
     }
-    // Each foot's share of the landing while it is caught in the air: the game's own catch ratio; after
-    // touchdown whatever is left comes in over ~0.1 s (504).
+    // Each foot's share of the landing when it is caught in the air: none while the game's own catch plays, then
+    // eased in over StanceLandCatchEaseMs once that foot's catch is done (its catch ratio reaches 1; one still
+    // catching at touchdown: when the game lets it go, or 0.3 s in) -- "keep the base game catch then ease into
+    // the landing foot position with an adjustable slider".
     static float s_airW[2] = { 1.0f, 1.0f };
+    static bool  s_eased[2] = { true, true };
+    static float s_easeWait = 0.0f;
     {
         void* skA = a ? twkP(a, AN_SKATER) : nullptr;
         void* bdA = skA ? twkP(skA, SK_BOARD) : nullptr;
         void* bmA = bdA ? twkP(bdA, BOARD_MOVE) : nullptr;
+        if (airStart) { s_eased[0] = s_eased[1] = false; s_airW[0] = s_airW[1] = 0.0f; s_easeWait = 0.0f; }
+        if (!s_eased[0] || !s_eased[1]) s_easeWait += dt;
+        const float easeS = fmaxf((float)g_catchEaseMs, 1.0f) * 0.001f;
         for (int f = 0; f < 2; f++) {
-            if (s_airLand && bmA) s_airW[f] = clampF(twkF(bmA, (f ? BM_CATCH_R : BM_CATCH_L) + 4), 0.0f, 1.0f);
-            else s_airW[f] = fminf(1.0f, s_airW[f] + dt / 0.12f);
+            if (!s_eased[f]) {
+                const int type = bmA ? twkB(bmA, f ? BM_CATCH_R : BM_CATCH_L) : 0;
+                const float ratio = bmA ? clampF(twkF(bmA, (f ? BM_CATCH_R : BM_CATCH_L) + 4), 0.0f, 1.0f) : 1.0f;
+                if (!bmA || ratio >= 0.99f || s_easeWait > 1.5f || (!s_airLand && (type == 0 || s_since >= 0.3f)))
+                    s_eased[f] = true;
+            }
+            s_airW[f] = s_eased[f] ? fminf(1.0f, s_airW[f] + dt / easeS) : 0.0f;
         }
     }
     // The landing flag spans the air (where "in the air" holds the stance off anyway) and ~0.08 s past
@@ -2120,6 +2136,9 @@ void Stance_DrawMenu(const OmpMenuApi* api) {
         }
         float h = (float)g_landHoldMs, r = (float)g_landReturnMs;
         if (api->SliderFloat("Hold after landing (ms)##land", &h, 0.0f, 3000.0f, "%.0f")) { g_landHoldMs = clampI((int)(h + 0.5f), 0, 3000); TwkMarkDirty(); }
+        float ce = (float)g_catchEaseMs;
+        if (api->SliderFloat("Catch into the landing (ms)##land", &ce, 0.0f, 1500.0f, "%.0f")) { g_catchEaseMs = clampI((int)(ce + 0.5f), 0, 1500); TwkMarkDirty(); }
+        api->SameLine(); api->TextDisabled("(the game's own catch plays, then each foot eases into its landing position over this long)");
         float vv = (float)g_landVarMm;
         if (api->SliderFloat("Landing variation (mm)##land", &vv, 0.0f, 60.0f, "%.0f")) { g_landVarMm = clampI((int)(vv + 0.5f), 0, 60); TwkMarkDirty(); }
         api->SameLine(); api->TextDisabled("(each landing its own spot, only ever toward the middle; 0 = right on the bolts every time)");

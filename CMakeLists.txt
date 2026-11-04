@@ -372,6 +372,11 @@ if(EXISTS "${UE4SS_LIB}")
             src/tweaks/board_stance.cpp
             src/tweaks/foot_steer.cpp
             src/tweaks/carve.cpp
+            src/tweaks/flip_study.cpp
+            src/tweaks/body_spin.cpp
+            src/tweaks/board_end.cpp
+            src/tweaks/catch_keep.cpp
+            src/tweaks/foot_return.cpp
             src/tweaks/rtflip.cpp
             src/tweaks/grind_pop.cpp
             src/tweaks/grind_rock.cpp

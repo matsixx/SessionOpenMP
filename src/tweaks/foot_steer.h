@@ -47,6 +47,11 @@ const char* FootSteer_FrameName();
 // Anything else that wants to move with the feet must take this rather than the raw stick, or the
 // two disagree by exactly the amount of the filter.
 bool FootSteer_Steer(bool rightStick, float* x, float* y);
+// Is this air a trick (1) or an ollie (0), by the trick's own definition; -1 = not known right now.
+int FootSteer_AirTrick();
+// What this frame's steering added to a foot's socket (cm, the mesh's own space; 0 = left foot, 1 = right).
+// False when the steering has not run within the last 0.1 s.
+bool FootSteer_Offset(int rightFoot, float out[3]);
 
 // Called from foot_place's UpdateFootAnchors POST hook -- inside the animation update, which is the
 // only phase where a write to the foot sockets survives into the rendered pose. ADDS this module's

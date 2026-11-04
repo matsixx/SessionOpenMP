@@ -51,6 +51,11 @@
 #include "board_stance.h"
 #include "foot_steer.h"
 #include "carve.h"
+#include "flip_study.h"
+#include "body_spin.h"
+#include "board_end.h"
+#include "catch_keep.h"
+#include "foot_return.h"
 #include "rtflip.h"
 #include "grind_pop.h"
 #include "grind_rock.h"
@@ -71,7 +76,7 @@
 #include "ue4ss_abi.h"
 #include "ui/menu_ext.h"
 
-#define TWEAKS_VERSION "3.19.607"
+#define TWEAKS_VERSION "3.19.642"
 #define TWK_WIDEN(x) STR(x)   // STR() prepends L before the macro expands; expand first
 
 // ------------------------------------------------------------------ log (own file, fresh per launch)
@@ -112,6 +117,11 @@ static void saveSettings() {
     FootPlace_SaveConfig(buf, sizeof(buf));
     FootSteer_SaveConfig(buf, sizeof(buf));
     Carve_SaveConfig(buf, sizeof(buf));
+    FlipStudy_SaveConfig(buf, sizeof(buf));
+    BodySpin_SaveConfig(buf, sizeof(buf));
+    BoardEnd_SaveConfig(buf, sizeof(buf));
+    CatchKeep_SaveConfig(buf, sizeof(buf));
+    FootReturn_SaveConfig(buf, sizeof(buf));
     RtFlip_SaveConfig(buf, sizeof(buf));
     Stance_SaveConfig(buf, sizeof(buf));
     GrindPop_SaveConfig(buf, sizeof(buf));
@@ -162,6 +172,11 @@ static void readConfig(const char* dir) {
     FootPlace_ReadConfig(buf);
     FootSteer_ReadConfig(buf);
     Carve_ReadConfig(buf);
+    FlipStudy_ReadConfig(buf);
+    BodySpin_ReadConfig(buf);
+    BoardEnd_ReadConfig(buf);
+    CatchKeep_ReadConfig(buf);
+    FootReturn_ReadConfig(buf);
     RtFlip_ReadConfig(buf);
     Stance_ReadConfig(buf);
     GrindPop_ReadConfig(buf);
@@ -204,6 +219,11 @@ static void resetAllDefaults() {
     FootPlace_ResetDefaults();
     FootSteer_ResetDefaults();
     Carve_ResetDefaults();
+    FlipStudy_ResetDefaults();
+    BodySpin_ResetDefaults();
+    BoardEnd_ResetDefaults();
+    CatchKeep_ResetDefaults();
+    FootReturn_ResetDefaults();
     RtFlip_ResetDefaults();
     Stance_ResetDefaults();
     GrindPop_ResetDefaults();
@@ -248,11 +268,12 @@ static void drawSection(const OmpMenuApi* api, void*) {
 
     typedef void (*DrawFn)(const OmpMenuApi*);
     static DrawFn const kPop[]    = { PopProbe_DrawMenu, RtFlip_DrawMenu };
-    static DrawFn const kBoard[]  = { FlipSpeed_DrawMenu, ScoopSpeed_DrawMenu, PitchRange_DrawMenu, Carve_DrawMenu };
-    static DrawFn const kCatch[]  = { CatchTweaks_DrawMenu, CatchLevel_DrawMenu, CatchSound_DrawMenu,
+    static DrawFn const kBoard[]  = { FlipSpeed_DrawMenu, ScoopSpeed_DrawMenu, PitchRange_DrawMenu, Carve_DrawMenu,
+                                      BodySpin_DrawMenu, FlipStudy_DrawMenu };
+    static DrawFn const kCatch[]  = { CatchTweaks_DrawMenu, BoardEnd_DrawMenu, CatchKeep_DrawMenu, CatchLevel_DrawMenu, CatchSound_DrawMenu,
                                       RunOut_DrawMenu };
     static DrawFn const kGrind[]  = { GrindPop_DrawMenu, GrindRock_DrawMenu, GrindLean_DrawMenu };
-    static DrawFn const kFeet[]   = { FootPlace_DrawMenu, FootSteer_DrawMenu, Stance_DrawMenu };
+    static DrawFn const kFeet[]   = { FootPlace_DrawMenu, FootSteer_DrawMenu, Stance_DrawMenu, FootReturn_DrawMenu };
     static DrawFn const kCamera[] = { CameraHeight_DrawMenu };
     static DrawFn const kCloth[]  = { ClothMerge_DrawMenu, ClothSim_DrawMenu };
     static DrawFn const kSit[]    = { Sit_DrawMenu, Radial_DrawMenu };
@@ -293,7 +314,6 @@ static const char* const kTwkVelMin   = "TwkScoopVelMin";
 static const char* const kTwkVelMax   = "TwkScoopVelMax";
 static const char* const kTwkCatchX   = "TwkCatchWindowDeg";
 static const char* const kTwkOverBail = "TwkCatchOverBailDeg";
-static const char* const kTwkShoveBand = "TwkCatchShoveBailBandDeg";
 static const char* const kTwkShoveFix  = "TwkCatchShoveFixes";
 static const char* const kTwkDsZone   = "TwkDarkslideZone";
 static const char* const kTwkSndVol   = "TwkCatchSoundVol";
@@ -422,6 +442,7 @@ static const char* const kTwkPopVisLo  = "TwkPopVisStart";
 static const char* const kTwkPopVisHi  = "TwkPopVisBottom";
 static const char* const kTwkPopVisSm  = "TwkPopVisSmooth";
 static const char* const kTwkPopFlick  = "TwkPopFlick";
+static const char* const kTwkDecouple  = "TwkDecoupleBoardBody";
 static const char* const kTwkCarve     = "TwkCarve";
 static const char* const kTwkCarveLean = "TwkCarveLean";
 static const char* const kTwkCarveCurv = "TwkCarveCurve";
@@ -488,6 +509,7 @@ static bool pageValuePop(const char* key, int iv, float fv) {
     else if (!strcmp(key, kTwkPopFlFull)) PopProbe_SetFlickFullPct(fv);
     else if (!strcmp(key, kTwkPopFlSlow)) PopProbe_SetFlickSlowMs(fv);
     else if (!strcmp(key, kTwkPopFlMin))  PopProbe_SetFlickMinPct(fv);
+    else if (!strcmp(key, kTwkDecouple))  BodySpin_SetEnabled(iv != 0);
     else if (!strcmp(key, kTwkCarve))     Carve_SetEnabled(iv != 0);
     else if (!strcmp(key, kTwkCarveLean)) Carve_SetLeanMs(fv);
     else if (!strcmp(key, kTwkCarveCurv)) Carve_SetCurvePct(fv);
@@ -508,6 +530,7 @@ static int pageGetPop(const char* key, int* oi, float* of) {
     else if (!strcmp(key, kTwkPopFlFull)) *of = PopProbe_FlickFullPct();
     else if (!strcmp(key, kTwkPopFlSlow)) *of = PopProbe_FlickSlowMs();
     else if (!strcmp(key, kTwkPopFlMin))  *of = PopProbe_FlickMinPct();
+    else if (!strcmp(key, kTwkDecouple))  *oi = BodySpin_Enabled() ? 1 : 0;
     else if (!strcmp(key, kTwkCarve))     *oi = Carve_Enabled() ? 1 : 0;
     else if (!strcmp(key, kTwkCarveLean)) *of = Carve_LeanMs();
     else if (!strcmp(key, kTwkCarveCurv)) *of = Carve_CurvePct();
@@ -527,7 +550,6 @@ static void pageValue(const char* key, int iv, float fv, void*) {
     else if (!strcmp(key, kTwkVelMax)) ScoopSpeed_SetVelMax(fv * 10.0f);
     else if (!strcmp(key, kTwkCatchX)) CatchTweaks_SetManualTolDeg(fv);
     else if (!strcmp(key, kTwkOverBail)) CatchTweaks_SetOverBailDeg(fv);
-    else if (!strcmp(key, kTwkShoveBand)) CatchTweaks_SetShoveBailBandDeg(fv);
     else if (!strcmp(key, kTwkShoveFix))  CatchTweaks_SetShoveFixes(iv != 0);
     else if (!strcmp(key, kTwkDsZone)) CatchTweaks_SetDarkslideZoneDeg(fv);
     else if (!strcmp(key, kTwkSndVol))   CatchSound_SetVolumePct(fv);
@@ -645,7 +667,6 @@ static int pageGet(const char* key, int* oi, float* of, void*) {
     else if (!strcmp(key, kTwkVelMax)) { *of = ScoopSpeed_VelMax() / 10.0f;  return 1; }
     else if (!strcmp(key, kTwkCatchX)) { *of = CatchTweaks_ManualTolDeg();   return 1; }
     else if (!strcmp(key, kTwkOverBail)) { *of = CatchTweaks_OverBailDeg();  return 1; }
-    else if (!strcmp(key, kTwkShoveBand)) { *of = CatchTweaks_ShoveBailBandDeg(); return 1; }
     else if (!strcmp(key, kTwkShoveFix))  { *oi = CatchTweaks_ShoveFixes() ? 1 : 0; return 1; }
     else if (!strcmp(key, kTwkDsZone)) { *of = CatchTweaks_DarkslideZoneDeg(); return 1; }
     else if (!strcmp(key, kTwkSndVol))   { *of = CatchSound_VolumePct();       return 1; }
@@ -759,7 +780,7 @@ static int pageGet(const char* key, int* oi, float* of, void*) {
 // one registration each, keep every page readable at a glance, and grow indefinitely.
 static const OmpPageItem2 kTwkRootItems[] = {
     { OMP_ITEM_PAGE, "Pop control",    "Pop control",     "Crouch to any depth and pop from it -- deeper means higher" },
-    { OMP_ITEM_PAGE, "Board & tricks", "Board & tricks",  "Scoop and flip speed, board pitch control, carving" },
+    { OMP_ITEM_PAGE, "Board & tricks", "Board & tricks",  "Scoop and flip speed, board pitch control, decoupling, carving" },
     { OMP_ITEM_PAGE, "Catch & bail",   "Catch & bail",    "Catch window, catch sound, running out of a bail" },
     { OMP_ITEM_PAGE, "Grinds",         "Grinds",          "Pitch control and pop swing coming out of a grind" },
     { OMP_ITEM_PAGE, "Feet",           "Feet",            "Move your feet with the sticks while you are in the air" },
@@ -793,6 +814,7 @@ static const OmpPageItem2 kTwkBoardItems[] = {
     { OMP_ITEM_TOGGLE, kTwkPitch,    "Wider board pitch control", "Spreads board pitch over the whole flick instead of its first third" },
     { OMP_ITEM_SLIDER, kTwkPitchAmt, "  Pitch spread (deg)",  "65 = stock; higher means full pitch needs a bigger flick",
       nullptr, nullptr, 65.0f, 89.0f, 1.0f },
+    { OMP_ITEM_TOGGLE, kTwkDecouple,  "Decouple board and body", "Spinning your body in the air no longer turns a flipping board: a 180 flip needs the shove too" },
     { OMP_ITEM_TOGGLE, kTwkCarve,     "Carve turning",          "Your lean builds into the turn with weight and flows back out, instead of snapping to the trigger" },
     { OMP_ITEM_SLIDER, kTwkCarveLean, "  Lean-in time (ms)",     "How long it takes to lean all the way into a turn",
       nullptr, nullptr, 60.0f, 1200.0f, 20.0f },
@@ -814,8 +836,6 @@ static const OmpPageItem2 kTwkCatchItems[] = {
     { OMP_ITEM_SLIDER, kTwkLevelMs, "  Ease speed (ms)",      "How fast that ease runs; higher is slower and more visible",
       nullptr, nullptr, 20.0f, 200.0f, 5.0f },
     { OMP_ITEM_TOGGLE, kTwkShoveFix,  "Shove over/under rotate", "Catch a shove that has not finished turning, or has turned too far" },
-    { OMP_ITEM_SLIDER, kTwkShoveBand, "  Shove sideways bail (deg)", "Bail if a shove is caught within this many degrees of sideways, where the feet cannot pick an end; 0 = off",
-      nullptr, nullptr, 0.0f, 85.0f, 5.0f },
     { OMP_ITEM_SLIDER, kTwkSndVol,  "Catch sound (%)",        "Our replay-recorded catch sound; 100 = the cue's authored level",
       nullptr, nullptr, 50.0f, 300.0f, 10.0f },
     { OMP_ITEM_TOGGLE, kTwkRunOut, "Run out instead of bail", "Low missed tricks run out on foot (needs manual Catch Mode)" },
@@ -1334,6 +1354,10 @@ public:
         GrindRock_Install();
         GrindLean_Install();
         Carve_Install();
+        FlipStudy_Install();
+        BodySpin_Install();
+        BoardEnd_Install();
+        CatchKeep_Install();
         RtFlip_Install();
         CameraHeight_Install();
         Upscale_Install();

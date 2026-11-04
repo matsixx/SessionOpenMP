@@ -56,6 +56,7 @@
 #include "foot_steer.h"       // shares this hook: only one detour may exist on UpdateFootAnchors
 #include "rtflip.h"           // the real-time flip holds the feet clear of the spin
 #include "catch_tweaks.h"     // CatchTweaks_Skater() -- the live skater, without a hook of our own
+#include "board_end.h"        // BoardEnd_On() -- the sideways socket hold stands down while it decides the ends
 #include "catch_level.h"      // CatchLevel_PostPhysAssert() -- the post-physics level re-assert
 #include "body_feel.h"       // BodyFeel_PostPhysApply() -- per-body blend-weight scaling
 #include "board_stance.h"    // Stance_AddOffset() -- the rider's own stance, same socket write
@@ -426,7 +427,7 @@ static void hkUpdateFootAnchors(void* self, double dt, void* a, void* b) {
             static float ride[2][3];               // each foot's socket while just rolling -- the natural end
             static int   rej[2] = { 0, 0 }, sw[2] = { 0, 0 }, frames = 0, jumps = 0;
             const bool grounded = twkB(self, AN_GROUNDED) != 0;
-            const bool holding  = g_sideHold && CatchTweaks_ShoveStopHold() && !grounded;
+            const bool holding  = g_sideHold && !BoardEnd_On() && CatchTweaks_ShoveStopHold() && !grounded;
             if (!holding && riding && grounded) {
                 // The riding placement, refreshed every rolling frame and frozen the moment the board
                 // leaves the ground: a foot the IK is placing (alpha > 0.5) on a grounded, ridden board.

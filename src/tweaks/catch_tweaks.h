@@ -39,7 +39,6 @@ void  CatchTweaks_Params(CatchTweaksParams* out);
 // The last stick click (click-to-catch): which stick (1 left, 2 right) and its QPC stamp; false = none yet.
 bool  CatchTweaks_LastClick(int* which, long long* qpc);
 bool  CatchTweaks_ShoveStopHold();      // a shove stopped where it was caught, catch still live
-float CatchTweaks_ShoveBailBandDeg();   void CatchTweaks_SetShoveBailBandDeg(float deg);
 bool  CatchTweaks_ShoveFixes();         void CatchTweaks_SetShoveFixes(bool on);   // the shove-axis master
 float CatchTweaks_DarkslideZoneDeg();   void CatchTweaks_SetDarkslideZoneDeg(float deg);
 int  CatchTweaks_ManualMode();                     // the ECatchMode value meaning MANUAL (-1 unknown)

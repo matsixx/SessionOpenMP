@@ -213,10 +213,11 @@ speed). Over-rotation bail slider on the rendered deck, past side only (3.19.250
 * \[fix] 180-shove flip tricks never planting (3.19.253): the plant fix runs on the shove axis too.
 * \[fix] Under-rotated shove catches (3.19.254/263/264): the shove is finished by the snap when 30 deg or less
 short (ceiling 720 deg/s), otherwise caught where it is; over-rotated shoves stop where caught (3.19.259).
-* \[feature] Shove sideways bail (3.19.272): a shove caught within a band of sideways -- where the game cannot
-decide which end each foot belongs to -- bails.
+* \[fix] Feet swapping ends of the board on a sideways catch (3.19.630): which end each foot takes is decided once,
+as you catch, by the rule the landing itself uses, and held until you land. The base game re-decides it every
+frame from the real board, which flips at 90 degrees. Replaces the sideways bail (3.19.272), now removed.
 * \[feature] "Shove over/under rotate" toggle (3.19.275, renamed 3.19.277): one switch for the whole shove-axis family above (snap,
-catch-where-it-is, sideways bail, shove-axis plant fix, socket hold); off = the game's own shove catching.
+catch-where-it-is, shove-axis plant fix, socket hold); off = the game's own shove catching.
 * \[fix] Feet oscillating on a board parked at an odd yaw (3.19.265/267): a foot socket that jumps 20+ cm in a
 frame keeps last frame's placement; the end nearer the foot's riding spot wins.
 

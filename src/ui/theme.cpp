@@ -28,6 +28,7 @@ int        g_fontSize = 0;
 char       g_fontName[64] = {};
 bool       g_fontPending = false;
 ImFont*    g_font = nullptr;        // render thread only
+ImFont*    g_fontCrisp = nullptr;   // render thread only -- see Theme_CrispFont
 
 // How many of each stack Theme_Push left behind, so Theme_Pop cannot drift out of step when the
 // palette grows. Not a counter of nested pushes -- these are not designed to nest.
@@ -37,6 +38,7 @@ bool g_fontPushed = false;
 } // namespace
 
 const ThemePalette& Theme() { return g_pal; }
+ImFont* Theme_CrispFont() { return g_fontCrisp; }
 
 void Theme_Push(bool solid) {
     const ThemePalette& p = g_pal;
@@ -44,6 +46,9 @@ void Theme_Push(bool solid) {
     const ImVec4 field   = ImVec4(1.0f, 1.0f, 1.0f, 0.06f);
     const ImVec4 fieldHi = ImVec4(1.0f, 1.0f, 1.0f, 0.11f);
     const ImVec4 accentDim = ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.35f);
+    // A slider draws its value over its grab: at full accent the number under the grab cannot be read.
+    const ImVec4 grab      = ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.45f);
+    const ImVec4 grabHi    = ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.70f);
 
     struct C { ImGuiCol id; ImVec4 v; };
     const C cols[] = {
@@ -69,8 +74,8 @@ void Theme_Push(bool solid) {
         { ImGuiCol_HeaderHovered,   accentDim },
         { ImGuiCol_HeaderActive,    accentDim },
         { ImGuiCol_CheckMark,       p.accent },
-        { ImGuiCol_SliderGrab,      p.accent },
-        { ImGuiCol_SliderGrabActive,p.accent },
+        { ImGuiCol_SliderGrab,      grab },
+        { ImGuiCol_SliderGrabActive,grabHi },
         { ImGuiCol_ScrollbarBg,     ImVec4(0, 0, 0, 0) },
         { ImGuiCol_ScrollbarGrab,   p.rule },
         { ImGuiCol_ScrollbarGrabHovered, accentDim },
@@ -138,6 +143,18 @@ bool Theme_ConsumePendingFont() {
         return false;
     }
     g_font = f;
+    // The same face baked at the size the UI scale DRAWS it, with the scale divided back out of the font,
+    // so its glyphs land on the pixels they were rasterised for. Not owned twice: the entry above frees
+    // the bytes. A second entry rather than a replacement because the chat box sizes its text from the
+    // shared font's own size.
+    g_fontCrisp = nullptr;
+    const float gs = io.FontGlobalScale;
+    if (gs > 1.01f) {
+        ImFontConfig c2;
+        c2.FontDataOwnedByAtlas = false;
+        ImFont* f2 = io.Fonts->AddFontFromMemoryTTF(data, size, (float)(int)(g_fontPx * gs + 0.5f), &c2);
+        if (f2) { f2->Scale = 1.0f / gs; g_fontCrisp = f2; }
+    }
     io.Fonts->Build();
     char m[160];
     snprintf(m, sizeof(m), "[theme] UI font: '%s' (%d bytes, %.0fpx)", name, size, g_fontPx);

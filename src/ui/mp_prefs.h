@@ -100,6 +100,9 @@ int  MpPrefs_ChatHidden();     void MpPrefs_SetChatHidden(int on);
 // ---- THE F1 MENU IN ITS OWN WINDOW, for a second monitor. OFF by default, and off the menu is
 // exactly what it always was: drawn over the game, taking the mouse and keys while it is up.
 int  MpPrefs_F1PopOut();       void MpPrefs_SetF1PopOut(int on);
+// Guest tabs (menu_ext.h) draw each setting's description inline (1) or as a hover tooltip (0, the
+// default: the descriptions are most of the text in those tabs, and inline they bury the settings).
+int  MpPrefs_F1Descriptions(); void MpPrefs_SetF1Descriptions(int on);
 
 // ---- THE CHAT BOX's look. Stored here for the same reason the nameplate settings are: they are the
 // player's, they have to survive a restart, and the game-thread publish copies them into the live

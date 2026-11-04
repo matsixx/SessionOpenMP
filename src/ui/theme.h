@@ -51,3 +51,7 @@ void Theme_OfferFont(void* data, int size, const char* debugName);
 // RENDER THREAD, OUTSIDE a frame. True when a rebuild happened -- the caller must then invalidate its
 // backend's device objects so the new atlas texture is uploaded.
 bool Theme_ConsumePendingFont();
+// RENDER THREAD. The game-matched face baked at the size the UI scale draws it (null until a font is
+// loaded, or when the scale is 1): for a surface that is a page of small text. Push it INSIDE a
+// Theme_Push/Theme_Pop pair and pop it before Theme_Pop. Same size on screen as the shared font.
+ImFont* Theme_CrispFont();

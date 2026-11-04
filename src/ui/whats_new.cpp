@@ -41,6 +41,11 @@ struct Release { const char* version; const char* notes; };
 // instead of anything else (field 2026-09-20, at 1600). `show` measures and trims, but keep the source
 // short enough that trimming never has to happen: budget ~300 characters a release, three releases.
 static const Release kReleases[] = {
+    { "1.3.4",
+      "- Cleaner F1 menu: descriptions on hover, compact sliders, sharper text.\n"
+      "- SessionTweaks: Decouple board and body (off by default).\n"
+      "- SessionTweaks: feet find the right ends on sideways catches; the other\n"
+      "  foot eases back after a one-foot catch." },
     { "1.3.3",
       "- SessionTweaks: new carve turning -- the triggers lean you into turns more\n"
       "  naturally. Off by default; turn it on in F1 -> Board.\n"

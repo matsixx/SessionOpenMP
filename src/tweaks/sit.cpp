@@ -57,6 +57,7 @@
 #include "camera_height.h"
 #include "emote.h"          // Emote_OnFlip / Emote_Watchdog: gestures ride this module's pose seam
 #include "board_stance.h"   // Stance_OnFlip: the nollie/fakie toe joints ride the same seam
+#include "foot_return.h"    // FootReturn_OnFlip: the foot that did not catch comes back at its own pace, on the same seam
 #include "catch_sound.h"    // CatchSound_FindSound / _SpawnAttached: the head knock of a board that hits you
 #include <psapi.h>          // the SessionOpenMP bridge is found by export name
 #include "MinHook.h"
@@ -1512,6 +1513,7 @@ static void __fastcall hkFlip(void* mesh) {
     // Gestures ride the same seam (one DLL cannot hook an address twice), AFTER the seat's own pose so
     // an emote sits on top of it. It guards itself: its own mesh, its own pump's heartbeat, the editors.
     if (mesh) Emote_OnFlip(mesh);
+    if (mesh) FootReturn_OnFlip(mesh);  // a one-foot catch: the other foot comes back over a set time (foot_return.cpp)
     if (mesh) Stance_OnFlip(mesh);      // nollie/fakie toe joints (board_stance.cpp)
     g_origFlip(mesh);
 }

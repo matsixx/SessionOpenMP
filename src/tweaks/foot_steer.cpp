@@ -327,6 +327,10 @@ struct Foot {
     int    settleCancels;   // blanks cancelled by a settled stick this air -- for the summary
 };
 static Foot   g_footL = {}, g_footR = {};
+// What was last added to each foot's socket (cm, the mesh's own space; [0] left foot, [1] right), and when:
+// foot_return carries a returning foot by the CHANGE in this, so the foot still answers its stick on the way.
+static float  g_lastD[2][3] = {};
+static double g_lastDT = 0.0;
 static float  g_ease = 0.0f;        // armed ramp; also what eases the offset out on a landing
 static double g_lastCall = 0.0;     // liveness: proves the anim hook is reaching us
 // What was last written into each foot's socket rotator, and the twist that was inside it.
@@ -837,6 +841,8 @@ bool FootSteer_AddOffset(void* a, float dt, float outL[3], float outR[3]) {
                 }
             }
         }
+        for (int i = 0; i < 3; i++) { g_lastD[0][i] = dL[i]; g_lastD[1][i] = dR[i]; }
+        g_lastDT = now;
         if (dL[0] != 0.0f || dL[1] != 0.0f || dL[2] != 0.0f ||
             dR[0] != 0.0f || dR[1] != 0.0f || dR[2] != 0.0f) {
             outL[0] += dL[0]; outL[1] += dL[1]; outL[2] += dL[2];
@@ -968,6 +974,21 @@ void FootSteer_Install() {
         TwkLog("[steer] WARNING: FootSteerProbeCm=%d -- both feet get a fixed %d cm push along axis "
                "%d whenever armed, and the sticks are ignored. Set it to 0 for normal play.",
                g_probeCm, g_probeCm, g_probeAxis);
+}
+
+// Is this air a trick (1) or an ollie (0)? By the trick's own definition, latched over the air -- a pop out of a
+// pocket is flagged rotating by the board and reads as a shove to anything that asks the motion flags.
+// -1 = not known right now (the steering has not run within 0.1 s).
+int FootSteer_AirTrick() {
+    if (nowSeconds() - g_lastDT > 0.1) return -1;
+    return g_airTrick ? 1 : 0;
+}
+
+bool FootSteer_Offset(int rightFoot, float out[3]) {
+    if (!out || nowSeconds() - g_lastDT > 0.1) return false;
+    const float* d = g_lastD[rightFoot ? 1 : 0];
+    out[0] = d[0]; out[1] = d[1]; out[2] = d[2];
+    return true;
 }
 
 bool FootSteer_Steer(bool rightStick, float* x, float* y) {

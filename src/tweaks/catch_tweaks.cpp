@@ -197,8 +197,8 @@ static float g_catchMult   = 1.0f;
 // lifetime: manual catch only, put back the moment it is not). 0 = the def's own value.
 // This IS the manual catch window, and the menu's "Catch window" slider drives it. The rotation half
 // (shove tricks) follows the flip half unless CatchManualRotTolDeg is set in the ini.
-static int   g_manualFlipTol = 120;   // the field's value (with the over-rotation bail at 70 and the
-                                      // shove sideways band at 10 carrying the "past flat" side)
+static int   g_manualFlipTol = 120;   // the field's value (with the over-rotation bail at 70 carrying
+                                      // the "past flat" side)
 static int   g_manualRotTol  = 0;     // 0 = same as the flip tolerance
 // Which ECatchMode value means MANUAL. The default -1 means "unknown, never widen": the enumerator
 // names are not in the build, and a wrong guess would silently widen AUTO catch, which this module
@@ -562,7 +562,7 @@ static int   g_anyRevLegacy = 0;
 // its own speed and only gets the window.
 // CatchShoveFixes: the master switch for everything this module does on the SHOVE axis of a catch --
 // the snap (an under-rotated shove finished in time for the foot), catching a shove where it is
-// (under- or over-rotated), the sideways band bail, the shove-axis plant fix, and the sideways socket
+// (under- or over-rotated), the shove-axis plant fix, and the sideways socket
 // hold that rides on the stop. Off = the game's own shove catching, exactly as shipped. The flip axis
 // (roll-back, aim-at-flat, over-rotation bail) is a separate family and is not touched by this.
 static int   g_shoveFixes   = 1;
@@ -598,13 +598,6 @@ static int   g_shoveFinishMaxDeg = 30;
 // ten catches -- so there is no lever to turn a shove back. The user's call, and the realistic one: a
 // shove caught past its mark is caught there.
 static int   g_shoveRollBack = 1;
-// CatchShoveBailBandDeg: a shove caught this close to SIDEWAYS -- 90 deg of yaw on the counter, mod 180
-// (270 on a 360 shove is the same place) -- is bailed on the spot. That band is where the game cannot
-// decide which end of the board each foot belongs to: the catching foot's socket wanders between the
-// two ends, and three rounds of holding or placing it (3.19.265-270) either missed it or broke normal
-// catches. The user's call: a catch there is a bail. Through run_out's mid-air policy (run-out where
-// enabled, else the game's own Bail), manual catch only like the other bails. 0 = off.
-static int   g_shoveBailBand = 10;    // the field's value: 30 bailed every hardflip (its shove sits ~16 from sideways)
 // (CatchShoveStopMaxDeg is GONE. It sent a shove caught more than 60 past its mark on to the NEXT
 // full mark -- for a 180 that is 360, the board turning back to face the way it started, which the
 // field saw as "over-rotations trying to straighten out". It existed for the nose/tail-flip theory,
@@ -954,8 +947,6 @@ void CatchTweaks_ReadConfig(const char* buf) {
     if (g_shoveFinishMaxDeg < 0) g_shoveFinishMaxDeg = 0; if (g_shoveFinishMaxDeg > 180) g_shoveFinishMaxDeg = 180;
     if (g_shoveSnapMaxRate < 200) g_shoveSnapMaxRate = 200; if (g_shoveSnapMaxRate > 3000) g_shoveSnapMaxRate = 3000;
     g_shoveRollBack = TwkIniInt(buf, "CatchShoveRollBack", 1);
-    g_shoveBailBand = TwkIniInt(buf, "CatchShoveBailBandDeg", 10);
-    if (g_shoveBailBand < 0) g_shoveBailBand = 0; if (g_shoveBailBand > 89) g_shoveBailBand = 89;
     g_overBailDeg  = TwkIniInt(buf, "CatchOverBailDeg", 70);
     if (g_overBailDeg < 0) g_overBailDeg = 0; if (g_overBailDeg > 180) g_overBailDeg = 180;
     g_plantFix     = TwkIniInt(buf, "CatchPlantFix", 1);
@@ -1020,7 +1011,6 @@ void CatchTweaks_SaveConfig(char* buf, size_t cap) {
     TwkIniSetInt(buf, cap, "CatchShoveSnapMaxRate", g_shoveSnapMaxRate);
     TwkIniSetInt(buf, cap, "CatchShoveFinishMaxDeg", g_shoveFinishMaxDeg);
     TwkIniSetInt(buf, cap, "CatchShoveRollBack",   g_shoveRollBack);
-    TwkIniSetInt(buf, cap, "CatchShoveBailBandDeg", g_shoveBailBand);
     TwkIniSetInt(buf, cap, "CatchPlantFix",       g_plantFix);
     TwkIniSetInt(buf, cap, "CatchFootDescends",   g_footDescend);
     TwkIniSetInt(buf, cap, "CatchDescendDeg",     g_descendDeg);
@@ -2796,7 +2786,7 @@ void CatchTweaks_SetEnabled(bool on) { g_catchFix = on ? 1 : 0; TwkMarkDirty(); 
 // nothing" -- resetting it would silently switch the whole catch feature off.
 void CatchTweaks_ResetDefaults() {
     g_catchFix = 1; g_catchMult = 1.0f; g_catchBeatsDS = 1; g_dsAngleDeg = 60; g_catchDiag = 0;
-    g_manualFlipTol = 120; g_manualRotTol = 0; g_overBailDeg = 70; g_shoveBailBand = 10; g_shoveFixes = 1;
+    g_manualFlipTol = 120; g_manualRotTol = 0; g_overBailDeg = 70; g_shoveFixes = 1;
     g_anyRev = 1; g_anyRevDeg = 60; g_footLevel = 1; g_unstick = 1; g_minSpinDeg = 45; g_maxCutDeg = 180; g_unstickMs = 1000; g_holdPose = 1; g_needFlick = 1;
     g_stopFlip = 1; g_stopFlipDeg = 168; g_snapMs = 90;
     g_snapMaxDeg = 200; g_snapMaxBoost = 3; g_flipAxis = 0;
@@ -2846,13 +2836,8 @@ float CatchTweaks_OverBailDeg()  { return (float)g_overBailDeg; }
 // A shove has been stopped where it was caught (over- or under-rotated) and the catch is still live.
 // foot_place holds the feet's sockets against per-frame flip-flops for its duration.
 bool  CatchTweaks_ShoveStopHold()   { return g_shoveRbClaimed; }
-float CatchTweaks_ShoveBailBandDeg() { return (float)g_shoveBailBand; }
 bool  CatchTweaks_ShoveFixes()         { return g_shoveFixes != 0; }
 void  CatchTweaks_SetShoveFixes(bool on) { g_shoveFixes = on ? 1 : 0; TwkMarkDirty(); }
-void  CatchTweaks_SetShoveBailBandDeg(float deg) {
-    int d = (int)(deg + 0.5f); if (d < 0) d = 0; if (d > 89) d = 89;
-    g_shoveBailBand = d; TwkMarkDirty();
-}
 void  CatchTweaks_SetOverBailDeg(float deg) {
     int d = (int)(deg + 0.5f); if (d < 0) d = 0; if (d > 180) d = 180;
     g_overBailDeg = d; TwkMarkDirty();
@@ -2904,9 +2889,6 @@ void CatchTweaks_DrawMenu(const OmpMenuApi* api) {
         float ob = (float)g_overBailDeg;
         if (api->SliderFloat("Over-rotation bail (deg past flat)", &ob, 0.0f, 180.0f, "%.0f")) CatchTweaks_SetOverBailDeg(ob);
         api->SameLine(); api->TextDisabled("(0 = the window above rules both sides)");
-        float sb = (float)g_shoveBailBand;
-        if (api->SliderFloat("Shove sideways bail band (deg)", &sb, 0.0f, 89.0f, "%.0f")) CatchTweaks_SetShoveBailBandDeg(sb);
-        api->SameLine(); api->TextDisabled("(a shove caught within this of sideways bails -- the feet cannot decide an end there; 0 = off)");
         api->Unindent();
     }
     if (g_startCatchDef) {
@@ -3574,18 +3556,6 @@ void CatchTweaks_PumpFrame() {
                     const float rr0 = twkF(comp, MC_BOARD_ROT_RATE);
                     const float c = fabsf(rc0), t = fabsf(rt0);
                     const bool  sane = c < 3600.0f && t < 3600.0f && fabsf(rr0) < 100000.0f;
-                    // ---- the sideways band (see CatchShoveBailBandDeg): decided first, before the stop
-                    // and before the snap can claim the catch.
-                    if (g_shoveBailBand > 0 && sane && (flags & 0x20) && !srGrounded && !AutoCatchActive()) {
-                        float m = fmodf(c, 180.0f); if (m < 0.0f) m += 180.0f;
-                        const float off90 = fabsf(m - 90.0f);
-                        if (off90 <= (float)g_shoveBailBand) {
-                            g_shoveRbClaimed = true;             // neither the stop nor the snap touches it
-                            TwkLog("[catch] shove caught %.0f deg from sideways (counter %.0f, %.0f mod 180), inside "
-                                   "CatchShoveBailBandDeg %d -- BAIL", off90, c, m, g_shoveBailBand);
-                            RunOut_BailNow(skater);
-                        }
-                    }
                     if (!g_shoveRbClaimed && sane && (flags & 0x20) && !srGrounded && shAuth > 10.0f &&
                         t > shAuth + 3.0f && c > shAuth + 3.0f) {
                         const float over = c - shAuth;              // past the authored mark
