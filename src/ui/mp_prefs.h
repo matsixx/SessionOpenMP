@@ -23,6 +23,12 @@
 
 void MpPrefs_Init(const char* dir, void (*logf)(const char*));
 
+// ---- F1 Session connection inputs. Restored on first display; never auto-connect.
+const char* MpPrefs_RelayAddress(); void MpPrefs_SetRelayAddress(const char* address);
+const char* MpPrefs_RelayRoom();    void MpPrefs_SetRelayRoom(const char* room);
+int         MpPrefs_DirectPort();   void MpPrefs_SetDirectPort(int port);
+const char* MpPrefs_DirectAddress(); void MpPrefs_SetDirectAddress(const char* address);
+
 // ---- "Hide my address" (default ON).
 // EOS peer-to-peer will NAT-punch a direct connection when it can, and a direct connection means the
 // people you are playing with learn your IP address -- which matters once the lobby browser puts you

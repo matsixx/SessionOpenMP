@@ -20,6 +20,10 @@
 
 static void (*g_log)(const char*) = nullptr;
 static char  g_path[512] = {0};
+static char  g_relayAddress[128] = {0};
+static char  g_relayRoom[16] = {0};
+static int   g_directPort = 7777;
+static char  g_directAddress[128] = {0};
 static int   g_syncSeconds = MPSYNC_SEC_DEFAULT;
 
 // The default is the SAFE one. A player who has never opened the menu gets their address hidden;
@@ -92,6 +96,10 @@ static void saveAll() {
     fprintf(f, "# The release notes on the start menu: 0 off, 1 on.\n");
     fprintf(f, "ShowChangelog=%d\n", g_showChangelog ? 1 : 0);
     fprintf(f, "# Player names above heads: 0 off, 1 only while off your board, 2 always, 3 always on screen.\n");
+    fprintf(f, "RelayAddress=%s\n", g_relayAddress);
+    fprintf(f, "RelayRoom=%s\n", g_relayRoom);
+    fprintf(f, "DirectPort=%d\n", g_directPort);
+    fprintf(f, "DirectAddress=%s\n", g_directAddress);
     fprintf(f, "NameMode=%d\n", g_nameMode);
     fprintf(f, "ShowTricks=%d\n", g_showTricks ? 1 : 0);
     fprintf(f, "SyncSeconds=%d\n", g_syncSeconds);
@@ -297,6 +305,33 @@ int  MpPrefs_ChatHoldSec()  { return g_chatHoldSec; }
 int  MpPrefs_ChatPanelPct() { return g_chatPanelPct; }
 int  MpPrefs_ChatBlurPct()  { return g_chatBlurPct; }
 
+// Connection inputs are plain local preferences, not transport actions. Ignore no-op edits and
+// keep line breaks out of the line-based store (including text pasted into an address field).
+template<size_t N> static void connectionText(char (&out)[N], const char* value) {
+    strncpy_s(out, value ? value : "", _TRUNCATE);
+    out[strcspn(out, "\r\n")] = 0;
+}
+template<size_t N> static void setConnectionText(char (&out)[N], const char* value) {
+    char next[N];
+    connectionText(next, value);
+    if (!strcmp(out, next)) return;
+    strcpy_s(out, next);
+    saveAll();
+}
+const char* MpPrefs_RelayAddress() { return g_relayAddress; }
+const char* MpPrefs_RelayRoom() { return g_relayRoom; }
+int MpPrefs_DirectPort() { return g_directPort; }
+const char* MpPrefs_DirectAddress() { return g_directAddress; }
+void MpPrefs_SetRelayAddress(const char* value) { setConnectionText(g_relayAddress, value); }
+void MpPrefs_SetRelayRoom(const char* value) { setConnectionText(g_relayRoom, value); }
+void MpPrefs_SetDirectAddress(const char* value) { setConnectionText(g_directAddress, value); }
+void MpPrefs_SetDirectPort(int port) {
+    port = clampI(port, 1, 65535);
+    if (port == g_directPort) return;
+    g_directPort = port;
+    saveAll();
+}
+
 void MpPrefs_SetNameMode(int mode) {
     mode = clampI(mode, MPNAME_OFF, MPNAME_SCREEN);
     if (mode == g_nameMode) return;                 // a no-op write must not churn the file
@@ -375,6 +410,10 @@ void MpPrefs_Init(const char* dir, void (*logf)(const char*)) {
             if (!_stricmp(key, "HideAddress")) g_hideAddress = (val[0] != '0');
             else if (!_stricmp(key, "ShowChangelog")) g_showChangelog = (val[0] != '0');
             else if (!_stricmp(key, "ShowTricks")) g_showTricks = atoi(val) != 0;
+            else if (!_stricmp(key, "RelayAddress")) connectionText(g_relayAddress, val);
+            else if (!_stricmp(key, "RelayRoom")) connectionText(g_relayRoom, val);
+            else if (!_stricmp(key, "DirectPort")) g_directPort = clampI(atoi(val), 1, 65535);
+            else if (!_stricmp(key, "DirectAddress")) connectionText(g_directAddress, val);
             else if (!_stricmp(key, "NameMode"))    g_nameMode    = clampI(atoi(val), MPNAME_OFF, MPNAME_SCREEN);
             else if (!_stricmp(key, "SyncSeconds")) g_syncSeconds = clampI(atoi(val), MPSYNC_SEC_MIN, MPSYNC_SEC_MAX);
             else if (!_stricmp(key, "NameDistM"))   g_nameDistM   = clampI(atoi(val), MPNAME_DIST_MIN, MPNAME_DIST_MAX);

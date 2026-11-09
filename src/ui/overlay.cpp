@@ -1141,19 +1141,29 @@ static void buildUI() {
             ImGui::Separator();
             static char relayAddr[128] = {0};
             static char roomBuf[16] = {0};
+            static bool primed = false;
+            if (!primed) {
+                primed = true;
+                strncpy_s(relayAddr, MpPrefs_RelayAddress(), _TRUNCATE);
+                strncpy_s(roomBuf, MpPrefs_RelayRoom(), _TRUNCATE);
+            }
             ImGui::Text("Relay address");
             ImGui::SetNextItemWidth(240);
             ImGui::InputTextWithHint("##omprelayaddr", "address or address:port", relayAddr, sizeof(relayAddr));
+            if (ImGui::IsItemDeactivatedAfterEdit()) MpPrefs_SetRelayAddress(relayAddr);
             ImGui::Text("Room");
             ImGui::SetNextItemWidth(140);
             ImGui::InputTextWithHint("##omproom", "any name", roomBuf, sizeof(roomBuf),
                                      ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
+            if (ImGui::IsItemDeactivatedAfterEdit()) MpPrefs_SetRelayRoom(roomBuf);
             ImGui::SameLine();
             ImGui::TextDisabled("(the first person to use a name opens it)");
             const bool ready = relayAddr[0] && roomBuf[0];
             ImGui::BeginDisabled(busy || live || !ready);
             if (ImGui::Button("  Open / join room  ")) {
+                MpPrefs_SetRelayAddress(relayAddr);
                 directPark(relayAddr, 0);
+                MpPrefs_SetRelayRoom(roomBuf);
                 roomPark(roomBuf);
                 post(OVA_JOIN_RELAY);
             }
@@ -1161,6 +1171,7 @@ static void buildUI() {
             ImGui::SameLine();
             ImGui::BeginDisabled(busy || live || !relayAddr[0]);
             if (ImGui::Button("  See rooms  ")) {
+                MpPrefs_SetRelayAddress(relayAddr);
                 directPark(relayAddr, 0);
                 roomPark("");
                 post(OVA_BROWSE_RELAY);
@@ -1178,8 +1189,11 @@ static void buildUI() {
                     ImGui::PushID(i);
                     ImGui::BeginDisabled(busy || live);
                     if (ImGui::Button("Join")) {
+                        MpPrefs_SetRelayAddress(relayAddr);
                         directPark(relayAddr, 0);
-                        roomPark(R.code);
+                        strncpy_s(roomBuf, R.code, _TRUNCATE);
+                        MpPrefs_SetRelayRoom(roomBuf);
+                        roomPark(roomBuf);
                         post(OVA_JOIN_RELAY);
                     }
                     ImGui::EndDisabled();
@@ -1203,6 +1217,12 @@ static void buildUI() {
             ImGui::Separator();
             static char addrBuf[128] = {0};
             static int  portBuf = 7777;
+            static bool primed = false;
+            if (!primed) {
+                primed = true;
+                strncpy_s(addrBuf, MpPrefs_DirectAddress(), _TRUNCATE);
+                portBuf = MpPrefs_DirectPort();
+            }
 
             ImGui::TextDisabled("For people who cannot or would rather not use Epic Online Services.");
             ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f),
@@ -1211,10 +1231,13 @@ static void buildUI() {
             ImGui::Text("Host");
             ImGui::SetNextItemWidth(120);
             ImGui::InputInt("port##ompport", &portBuf);
+            const bool portEdited = ImGui::IsItemDeactivatedAfterEdit();
             if (portBuf < 1)     portBuf = 1;
             if (portBuf > 65535) portBuf = 65535;
+            if (portEdited) MpPrefs_SetDirectPort(portBuf);
             ImGui::BeginDisabled(busy || live);
             if (ImGui::Button("  Open this port  ")) {
+                MpPrefs_SetDirectPort(portBuf);
                 directPark(addrBuf, portBuf);          // parked BEFORE the action is posted
                 post(OVA_HOST_DIRECT);
             }
@@ -1228,9 +1251,11 @@ static void buildUI() {
             ImGui::SetNextItemWidth(240);
             const bool entered = ImGui::InputText("##ompaddr", addrBuf, sizeof(addrBuf),
                                                   ImGuiInputTextFlags_EnterReturnsTrue);
+            if (ImGui::IsItemDeactivatedAfterEdit()) MpPrefs_SetDirectAddress(addrBuf);
             ImGui::SameLine();
             ImGui::BeginDisabled(busy || live || !addrBuf[0]);
             if (ImGui::Button(" Connect ") || (entered && addrBuf[0] && !busy && !live)) {
+                MpPrefs_SetDirectAddress(addrBuf);
                 directPark(addrBuf, portBuf);
                 post(OVA_JOIN_DIRECT);
             }
