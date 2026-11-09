@@ -548,6 +548,7 @@ public:
     int  DrainPushStates(uint8_t* out, int cap);
     Stats stats() const { return st_; }
     uint64_t lastPushLocalUs() const { return lastArriveUs_; }
+    uint64_t playbackUs() const { return playUs_; } // completed HUD events share the skater's clock
 
 private:
     static const int kRing = 24;                 // 400 ms of 60 Hz -- MUST exceed jitterCapMs, or a

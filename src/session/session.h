@@ -63,6 +63,7 @@ struct Stats {
 // Called once per game frame. `ownPawn` may be null (menus, loading) -- everything degrades to a no-op.
 // `nowUs` is a monotonic microsecond clock; `sampleState` fills our OWN State from the game.
 void Init(void (*logf)(const char*));
+uint64_t PeerPlaybackUs(int peerIdx);
 void Shutdown();
 void SetConfig(const Config& c);
 // The body-feel bridge (SessionTweaks <-> proxies), reached through the loader's exports: the tweaks

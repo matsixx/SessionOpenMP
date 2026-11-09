@@ -12,6 +12,7 @@
 // SessionOpenMP -- game symbol resolution. Every sig is verified 1-hit in BOTH the Epic and Steam
 // exes; `omp_symcheck` re-proves that from disk on every build.
 #include "game_syms.h"
+#include "name_projection.h"
 #include <cstring>
 #include <cmath>
 #include <cstdio>
@@ -359,6 +360,9 @@ static const SigEntry kSigs[] = {
     { "WidgetAddToViewport",   "48 8B 01 44 8B C2 33 D2 48 FF A0 ?? ?? ?? ?? CC 45 33 C0 41 8B D0 38 91 79 05 00 00 48 0F 45 D1", false },
     { "WidgetTreeFind",        "48 83 EC 48 48 8B 49 28 48 8D 44 24 50 48 C7 44 24 50 00 00 00 00 48 89 54 24 30 48 89 44 24 38", false },
     { "TextBlockSetText",      "48 89 5C 24 10 48 89 6C 24 18 56 57 41 56 48 83 EC 50 48 8B F1 48 8B EA 48 81 C1 28 01 00 00 E8 ?? ?? ?? ??", false },
+    // FText::ToString: Rebuild(), then ITextData::GetDisplayString at vtable+0x10.
+    // Steam 0x1245020, verified from UKismetTextLibrary::Conv_TextToString's consumer.
+    { "TextToString", "40 53 48 83 EC 20 48 8B D9 E8 ?? ?? ?? ?? 48 8B 0B 48 8B 01 48 83 C4 20 5B 48 FF 60 10", false },
     { "WidgetRemoveFromParent","40 57 48 83 EC 30 8B 41 08 48 8B F9 C1 E8 0F A8 01 0F 85 ?? ?? ?? ?? 48 83 B9 38 02 00 00 00 48 89 5C 24 40", false },
     { "WidgetSetPosInVp",      "40 57 48 83 EC 20 48 89 54 24 30 48 8B F9 45 84 C0 ?? ?? E8 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ??", false },
     { "WidgetSetSizeInVp",     "48 83 EC 28 48 89 54 24 30 0F 57 DB F3 0F 10 54 24 30 0F 2E 91 28 02 00 00 F3 0F 10 4C 24 34 ?? ??", false },
@@ -1354,6 +1358,7 @@ const Syms& Resolve(void (*logf)(const char*)) {
     g_syms.WidgetAddToViewport= (WidgetAddViewFn)   take("WidgetAddToViewport");
     g_syms.WidgetTreeFind     = (WidgetTreeFindFn)  take("WidgetTreeFind");
     g_syms.TextBlockSetText   = (TextSetTextFn)     take("TextBlockSetText");
+    g_syms.TextToString       = (TextToStringFn)    take("TextToString");
     g_syms.WidgetRemoveParent = (WidgetRemoveFn)    take("WidgetRemoveFromParent");
     g_syms.WidgetSetPosInVp   = (WidgetVec2Fn)     take("WidgetSetPosInVp");
     g_syms.WidgetSetSizeInVp  = (WidgetVec2NoFlagFn)take("WidgetSetSizeInVp");
@@ -1688,6 +1693,31 @@ bool ProjectWorldToViewport(const float world[3], float outPx[2], float* outDist
     if (outPx) { outPx[0] = xyd[0]; outPx[1] = xyd[1]; }
     if (outDistCm) *outDistCm = xyd[2];
     return true;
+}
+
+// Same projection data as ProjectToScreen, but keep the signed direction when W <= 0.
+// ULocalPlayer::GetProjectionData fills FSceneViewProjectionData: origin at 0,
+// rotation matrix at 0x10, projection at 0x50, constrained rect at 0xa0.
+// These are the existing ProjectToScreen call's engine ABI, not skater state.
+bool ProjectNameToEdge(const float world[3], float outPx[2], float* outDistCm) {
+    if (!g_localController || !world || !outPx) return false;
+    __try {
+        void* player = *(void**)((uint8_t*)g_localController + off::kPcLocalPlayer);
+        if (!player || !IsObjectOfClass(player, "LocalPlayer")) return false;
+        uint8_t* client = *(uint8_t**)((uint8_t*)player + off::kLocalViewportClient);
+        if (!client) return false;
+        void* viewport = *(void**)(client + off::kClientViewport);
+        if (!viewport) return false;
+        alignas(16) uint8_t data[0xb0] = {};
+        using ProjectionFn = bool (*)(void*, void*, int, void*);
+        auto getProjection = (ProjectionFn)(*(void***)player)[off::kProjectionVtable / 8];
+        if (!getProjection(player, viewport, 0, data)) return false;
+        const float* origin = (const float*)(data + off::kProjectionOrigin);
+        const float* rotation = (const float*)(data + off::kProjectionRotation);
+        const float* projection = (const float*)(data + off::kProjectionMatrix);
+        return NameEdgeProjection(world, origin, rotation, projection,
+                                  (const int*)(data + off::kProjectionRect), outPx, outDistCm);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 bool ActorHeadPoint(void* actor, float headroomCm, float out[3]) {

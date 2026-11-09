@@ -13,6 +13,8 @@
 #include "nameplates.h"
 #include "../omp_peers.h"
 #include "theme.h"
+#include "mp_prefs.h"
+#include <math.h>
 #include "imgui.h"
 #include <windows.h>
 #include <mutex>
@@ -41,6 +43,7 @@ const uint64_t kStaleMs = 400;
 float g_alpha = 0.0f;               // RENDER THREAD ONLY -- the on/off-board fade
 bool  g_anyBubble = false;          // is anybody mid-sentence? bubbles ignore the on/off-board fade,
                                     // so they need their own reason to keep the frame rendering
+bool g_anyTrick = false;
 
 uint64_t nowMs() { return GetTickCount64(); }
 
@@ -69,6 +72,8 @@ void Nameplates_Publish(const NameplateItem* items, int n, bool show) {
     g_show = show;
     g_atMs = nowMs();
     g_anyBubble = false;
+    g_anyTrick = false;
+    for (int i = 0; i < n; i++) if (g_items[i].trickCount) { g_anyTrick = true; break; }
     for (int i = 0; i < n; i++) if (g_items[i].msg[0]) { g_anyBubble = true; break; }
 }
 
@@ -76,7 +81,7 @@ bool Nameplates_HasVisible() {
     if (!g_tune.enabled) return false;
     std::lock_guard<std::mutex> lk(g_mx);
     if (!freshLocked()) return g_alpha > 0.01f;   // still fading out: those frames must keep rendering
-    return g_show || g_alpha > 0.01f || (g_tune.bubbles && g_anyBubble);
+    return g_show || g_alpha > 0.01f || g_anyTrick || (g_tune.bubbles && g_anyBubble);
 }
 
 void Nameplates_Draw() {
@@ -121,7 +126,7 @@ void Nameplates_Draw() {
     const ImVec2 org = ImGui::GetMainViewport()->Pos;
     ImFont* font = ImGui::GetFont();
     if (!font) return;
-    const float baseSize = ImGui::GetFontSize();
+    const float baseSize = (float)MpPrefs_NameTextSize();
     const ImVec2 disp = io.DisplaySize;
     if (disp.x < 1.0f || disp.y < 1.0f) return;
 
@@ -154,7 +159,7 @@ void Nameplates_Draw() {
             if (bubbleA > 0.0f && it.distCm > fs && g_tune.bubbleMaxDistCm > fs)
                 bubbleA *= 1.0f - (it.distCm - fs) / (g_tune.bubbleMaxDistCm - fs);
         }
-        if (nameA <= 0.01f && bubbleA <= 0.01f) continue;
+        if (nameA <= 0.01f && bubbleA <= 0.01f && !it.trickCount) continue;
 
         // Perspective: a plate is drawn smaller with distance like the skater under it, but clamped at
         // both ends -- unclamped it would be unreadable across a park and enormous in your face.
@@ -166,9 +171,23 @@ void Nameplates_Draw() {
         const float size = snap(baseSize * scale);
         if (size < 1.0f) continue;
 
-        const float cx  = snap(org.x + it.x * disp.x);  // the head, in whole pixels
-        const float hy  = snap(org.y + it.y * disp.y);
+        float cx  = snap(org.x + it.x * disp.x);  // the head, in whole pixels
+        float hy  = snap(org.y + it.y * disp.y);
         const float rim = (size >= 18.0f) ? 2.0f : 1.0f;
+
+        if (it.edge) {
+            float width=font->CalcTextSizeA(size,FLT_MAX,0.0f,it.name).x;
+            float rows=0.0f;
+            for (int j=0; j<it.trickCount; ++j) {
+                float w=font->CalcTextSizeA(size*it.tricks[j].scale,FLT_MAX,0.0f,it.tricks[j].text).x;
+                if(w>width) width=w;
+                if(it.tricks[j].row+1>rows) rows=it.tricks[j].row+1;
+            }
+            const float half=fminf(disp.x*0.5f,width*0.5f+8.0f);
+            cx=org.x+fmaxf(half,fminf(disp.x-half,cx-org.x));
+            const float top=fminf(disp.y-8.0f,size*(1.25f+1.25f*rows)+8.0f);
+            hy=org.y+fmaxf(top,fminf(disp.y-8.0f,hy-org.y));
+        }
 
         // ---- the name
         float nameTop = hy;
@@ -192,6 +211,23 @@ void Nameplates_Draw() {
             // not make an open bubble jump down the screen.
             nameTop = snap(hy - size);
         }
+
+        float trickTop = hy - size * 1.25f;
+        for (int j=0;j<it.trickCount && j<omp::trickfeed::kLines;++j) {
+            const auto& l=it.tricks[j];
+            const float sz=size*l.scale;
+            float a=l.alpha;
+            const float fs=g_tune.maxDistCm*g_tune.fadeDistFrac;
+            if(it.distCm>fs && g_tune.maxDistCm>fs) a*=(g_tune.maxDistCm-it.distCm)/(g_tune.maxDistCm-fs);
+            const ImVec2 ts=font->CalcTextSizeA(sz,FLT_MAX,0.0f,l.text);
+            const ImVec2 pos(snap(cx-ts.x*0.5f),snap(hy-size*1.25f-size*1.25f*l.row-ts.y));
+            const ImU32 rc=ImGui::GetColorU32(ImVec4(0,0,0,a*g_tune.outlineAlpha));
+            dl->AddText(font,sz,ImVec2(pos.x-1,pos.y),rc,l.text);
+            dl->AddText(font,sz,ImVec2(pos.x+1,pos.y),rc,l.text);
+            dl->AddText(font,sz,pos,ImGui::GetColorU32(ImVec4(1,1,1,a)),l.text);
+            if(pos.y<trickTop) trickTop=pos.y;
+        }
+        if(it.trickCount) nameTop=trickTop; // keep an open speech bubble clear of the notice stack
 
         // ---- the bubble
         if (bubbleA <= 0.01f) continue;

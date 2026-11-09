@@ -20,6 +20,8 @@
 #include "../../src/replication/replaysync.h"
 #include "../../src/replication/dropsync.h"
 #include "../../src/replication/sidecar.h"
+#include "../../src/replication/trickfeed.h"
+#include "../../src/game/name_projection.h"
 #include "../../src/replication/anim_fields.h"
 #include <cstdio>
 #include <cstring>
@@ -2007,7 +2009,62 @@ static bool sidecarCheck() {
     return ok;
 }
 
+static bool trickNoticeCheck() {
+    using namespace omp::trickfeed;
+    Event e; e.serial=1; e.us=1000000; strcpy(e.text,"Kickflip");
+    uint8_t wire[kPacket]; const int n=Pack(e,wire,sizeof(wire)); Event decoded;
+    if(!n || !Unpack(wire,n,decoded) || strcmp(decoded.text,e.text) || decoded.us!=e.us) return false;
+    for(int i=0;i<n;++i) if(Unpack(wire,i,decoded)) return false;
+    wire[17]=0xff; if(Unpack(wire,n,decoded)) return false;
+    e.text[0]='\n'; if(Pack(e,wire,sizeof(wire))) return false;
+    strcpy(e.text,"Kickflip");
+    History h; Line lines[kLines];
+    if(!h.Push(e) || h.Push(e) || h.Sample(e.us-1,lines)!=0) return false;
+    if(h.Sample(e.us,lines)!=1 || lines[0].alpha!=1) return false;
+    e.serial=2; e.us+=1000000; // identical consecutive tricks are distinct events
+    if(!h.Push(e) || h.Sample(e.us+180000,lines)!=2 || lines[1].row!=1 || lines[1].scale>=1) return false;
+    if(h.Sample(6000000,lines)!=1 || h.Sample(7000000,lines)!=0) return false;
+    h.Clear(); if(h.Sample(7000000,lines)) return false;
+    e.serial=1; e.us=kClockPeriod*3+1000000; h.Push(e);
+    if(h.Sample(1100000,lines)!=1) return false; // full sender QPC vs truncated snapshot time
+    h.Clear(); e.us=kClockPeriod-50000; h.Push(e);
+    if(h.Sample(50000,lines)!=1) return false; // clock wrap
+    h.Clear();
+    for(int i=1;i<=12;++i) { e.serial=i; e.us=1000000+i*1000; if(!h.Push(e)) return false; }
+    if(h.Sample(e.us,lines)!=kLines) return false;
+    strcpy(e.text,"\xe8\x84\x9a\xe8\xb8\xa2\xe7\xbf\xbb\xe6\x9d\xbf");
+    if(!Pack(e,wire,sizeof(wire)) || !Unpack(wire,Pack(e,wire,sizeof(wire)),decoded)) return false;
+    printf("TRICK NOTICES PASS (codec, UTF-8, duplicate/repeated tricks, clock, expiry, bounded history)\n");
+    return true;
+}
+
+static bool nameEdgeCheck() {
+    const float origin[3]={0,0,0};
+    const float identity[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    // X/Y are the camera's right/up axes; Z is depth, projected W = Z.
+    const float projection[16]={1,0,0,0, 0,1,0,0, 0,0,1,1, 0,0,0,0};
+    const int rect[4]={100,50,1700,950};
+    float out[2], dist=0;
+    auto test=[&](float x,float y,float z,float sx,float sy) {
+        float world[3]={x,y,z};
+        return omp::game::NameEdgeProjection(world,origin,identity,projection,rect,out,&dist)
+            && fabsf(out[0]-sx)<0.01f && fabsf(out[1]-sy)<0.01f;
+    };
+    if (!test(10,0,1,1700,500) || !test(-10,0,1,100,500)
+        || !test(0,10,1,900,50) || !test(0,-10,1,900,950)) return false;
+    // Behind the camera keeps the same bearing; exactly behind uses the bottom edge.
+    if (!test(10,0,-1,1700,500) || !test(-10,0,-1,100,500)
+        || !test(0,0,-10,900,950) || fabsf(dist-10)>0.01f) return false;
+    if (!test(2,1,1,1700,275)) return false;
+    const int invalid[4]={0,0,0,900}; float world[3]={1,1,1};
+    if (omp::game::NameEdgeProjection(world,origin,identity,projection,invalid,out,&dist)) return false;
+    printf("NAME EDGE PASS: directions, behind-camera bearing, aspect, viewport origin, distance\n");
+    return true;
+}
+
 int main(int argc, char**) {
+    if (!nameEdgeCheck()) { printf("NAME EDGE FAIL\n"); return 1; }
+    if (!trickNoticeCheck()) { printf("TRICK NOTICES FAIL\n"); return 1; }
     const bool dbg = argc > 1;                      // any arg = per-second clock internals, clean profile
     printf("SessionOpenMP replication loop test\n");
     if (!codecCheck()) { printf("\nCODEC FAIL\n"); return 1; }

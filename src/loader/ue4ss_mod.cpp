@@ -56,6 +56,8 @@
 #include "session/mutelist.h"
 #include "session/objhide.h"
 #include "session/modapi.h"
+#include "session/trick_notices.h"
+#include "game/trick_display.h"
 #include "session/replay_ghosts.h"
 #include "replication/sidecar.h"
 #include "loader/lua_api.h"
@@ -895,11 +897,18 @@ static void publishNameplates() {
             if (!game::ActorHeadPoint(actor, T.headroomCm, head)) continue;
             // Behind the camera, out of view, or too far: all normal, and all indistinguishable from a
             // broken feature unless they are counted.
-            if (!game::ProjectWorldToViewport(head, px, &dist)) { g_npOffScreen++; continue; }
+            bool projected = game::ProjectWorldToViewport(head, px, &dist);
+            const bool edgeMode = MpPrefs_NameMode() == MPNAME_SCREEN;
+            const bool outside = !projected || px[0]<0 || px[0]>(float)vw || px[1]<0 || px[1]>(float)vh;
+            if (edgeMode && outside) projected = game::ProjectNameToEdge(head, px, &dist);
+            if (!projected) { g_npOffScreen++; continue; }
             if (dist > T.maxDistCm) { g_npOffScreen++; continue; }
             NameplateItem& it = items[n++];
             memset(&it, 0, sizeof(it));
             strncpy_s(it.name, nm, _TRUNCATE);
+            it.peerId = peerId;
+            it.edge = edgeMode;
+            it.trickCount = MpPrefs_ShowTricks() ? notices::Sample(peerId, session::PeerPlaybackUs(peerId), it.tricks) : 0;
             it.x = px[0] / (float)vw;
             it.y = px[1] / (float)vh;
             it.distCm = dist;
@@ -958,7 +967,7 @@ static void publishNameplates() {
         const int mode = MpPrefs_NameMode();
         // Never in the editor: the sync bubble rides the bubble lane, which ignores this fade, so a
         // progress readout does not drag a nameplate onto the shot with it.
-        show = !inReplay && anyPeer && (mode == MPNAME_ALWAYS || (mode == MPNAME_OFFBOARD && !onBoard));
+        show = !inReplay && anyPeer && (mode == MPNAME_ALWAYS || mode == MPNAME_SCREEN || (mode == MPNAME_OFFBOARD && !onBoard));
     }
     // ONE SURFACE AT A TIME. The names are drawn either by the GAME (its own text widget, on this
     // thread -- ui/game_hud.h) or by the OVERLAY (ImGui, on the render thread). The game-drawn path
@@ -1234,6 +1243,8 @@ static void GameThreadFrame() {
     const uint64_t ms = GetTickCount64();
 
     MpPump();                                    // input + transport/lobby state machine; sets g_armed
+    notices::Frame(g_armed, liveWorld());
+    game::trickdisplay::SetActive(g_armed && liveWorld()!=nullptr);
     // LEAVING A SESSION TAKES THE NAMES WITH IT. Nothing past the early-out below runs once disarmed,
     // so without this edge the last frame's plates would hang on the viewport until a map change.
     // (The world guard inside is about a level going away, not about being called on the wrong frame.)
@@ -1998,6 +2009,8 @@ public:
         // loudly on any fault and shares nothing with the F1 path but MpUiState.
         PauseMenu_Install();
         game::maps::Install(&logLine);       // custom maps join the Select Map screen
+        notices::Init(&logLine);
+        game::trickdisplay::Install(&notices::Capture, &logLine);
         // ...and put the mod's version beside the game's own, bottom-left.
         VersionTag_Install();
         // Ask GitHub whether this build is the newest, once, off the game thread. The answer is

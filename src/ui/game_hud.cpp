@@ -17,6 +17,7 @@
 #include "version_tag.h"                  // the game instance, for creating a widget
 #include "../omp_peers.h"                 // OMP_MAX_PEERS -- how many plates there can ever be
 #include "../game/game_syms.h"
+#include "../game/trick_display.h"
 
 #include <windows.h>
 #include <cstdio>
@@ -222,7 +223,7 @@ enum { kLaneName = 0, kLaneBubble = 1, kLaneChat = 100, kLaneChatIn = 90,
 // ordered by which of the two happened to be built first, which is not something to rely on. (It was
 // relied on, and the field found it: a name would come out white, because the plain line had been
 // created after the overlay and drew over it.)
-enum { kSlotsName     = OMP_MAX_PEERS * 4,
+enum { kSlotsName     = OMP_MAX_PEERS * (4 + trickfeed::kLines),
        kSlotsChat     = 32,
        kSlotsChatName = 16,
        kSlots         = kSlotsName + kSlotsChat + kSlotsChatName };
@@ -292,7 +293,7 @@ static float toLinear(float c) {
 // How heavy the rim is at a given font size (see kOutlineThin).
 static int outlineFor(int size) { return size >= kOutlineBigAt ? kOutlineThick : kOutlineThin; }
 
-// ---- FText from plain ASCII. FText::FromString when it resolved (no length limit), else the FName
+// ---- FText from UTF-8 (including the sender's localized trick text). FText::FromString, else FName
 // route and its NAME_SIZE ceiling -- the same rule, and the same reason, as news_panel's makeText.
 struct TextBlob { void* data; void* refCtrl; unsigned flags; unsigned pad; };
 struct FStr { wchar_t* d; int n; int max; };
@@ -305,9 +306,10 @@ static bool makeText(const char* ascii, TextBlob* out) {
         __try {
             wchar_t* buf = (wchar_t*)S.MemMalloc((size_t)(len + 1) * sizeof(wchar_t), 0);
             if (buf) {
-                for (int k = 0; k < len; k++) buf[k] = (wchar_t)(unsigned char)ascii[k];
-                buf[len] = 0;
-                FStr s{ buf, len + 1, len + 1 };
+                const int wide = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, ascii, len, buf, len);
+                if (wide <= 0) { S.MemFree(buf); return false; }
+                buf[wide] = 0;
+                FStr s{ buf, wide + 1, wide + 1 };
                 S.TextFromString(out, &s);
                 S.MemFree(buf);                       // the overload we resolve to COPIES
             }
@@ -415,8 +417,10 @@ static void* ownerPC() {
 static bool build(Slot& s, void* cls, void* gi, int zOrder, bool playerLayer) {
     const Syms& S = Get();
     void* w = nullptr;
+    trickdisplay::Suppress(true);
     __try { w = S.WidgetCreate(gi, cls, ownerPC()); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; return false; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { g_faults++; w = nullptr; }
+    trickdisplay::Suppress(false);
     if (!w) return false;
     void* tb = nullptr;
     __try {
@@ -1152,7 +1156,7 @@ void GameHud_Names(const NameplateItem* items, int n, bool show) {
                 if (msgA > 0.0f && it.distCm > fs && T.bubbleMaxDistCm > fs)
                     msgA *= 1.0f - (it.distCm - fs) / (T.bubbleMaxDistCm - fs);
             }
-            if (nameA <= 0.01f && msgA <= 0.01f) continue;
+            if (nameA <= 0.01f && msgA <= 0.01f && !it.trickCount) continue;
 
             float scale = (it.distCm > 1.0f) ? (T.refDistCm / it.distCm) : T.maxScale;
             if (scale < T.minScale) scale = T.minScale;
@@ -1162,12 +1166,31 @@ void GameHud_Names(const NameplateItem* items, int n, bool show) {
             int size = (int)((float)MpPrefs_NameTextSize() * scale + 0.5f);
             if (size < 6) size = 6;
 
-            const float cx = it.x * (float)vw;
-            const float hy = it.y * (float)vh;
+            float cx = it.x * (float)vw;
+            float hy = it.y * (float)vh;
             // PIXELS. `size` is a font size in slate units and `hy` is a pixel, and these used to be
             // added to each other -- which is exactly right at a DPI scale of 1 and too small at
             // every other one, so the bubble sat closer to the name the higher the resolution.
             const float lineH = px((float)size * kLineFactor);
+
+            if (it.edge) {
+                // Reserve room for the whole notice stack, including the old lines as they rise.
+                // Native text has no synchronous width query here: use a conservative em per glyph.
+                int widest = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, it.name, -1, nullptr, 0)-1;
+                float rows = 0.0f;
+                for (int j=0; j<it.trickCount; ++j) {
+                    int chars=MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, it.tricks[j].text, -1, nullptr, 0)-1;
+                    int width=(int)((float)chars*it.tricks[j].scale+0.5f);
+                    if (width>widest) widest=width;
+                    if (it.tricks[j].row+1>rows) rows=it.tricks[j].row+1;
+                }
+                const float margin=px(8.0f);
+                float half=px((float)widest*(float)size)*0.5f+margin;
+                if (half>(float)vw*0.5f) half=(float)vw*0.5f;
+                cx=fmaxf(half,fminf((float)vw-half,cx));
+                const float top=fminf((float)vh-margin,lineH*(1.25f+rows)+margin);
+                hy=fmaxf(top,fminf((float)vh-margin,hy));
+            }
 
             // ---- WHAT THEY SAID, WORKED OUT FIRST, because the name hangs off it. The bubble sits
             // ON TOP of where the name would be whether or not the name is showing, so mounting a
@@ -1200,13 +1223,45 @@ void GameHud_Names(const NameplateItem* items, int n, bool show) {
                 panelTop    = panelBottom - px(hS);
             }
 
+            if (it.edge && haveBubble) {
+                float rows=0.0f;
+                for (int j=0; j<it.trickCount; ++j)
+                    if (it.tricks[j].row+1>rows) rows=it.tricks[j].row+1;
+                const float margin=px(8.0f);
+                const float stackTop=panelTop-lineH*(1.25f+rows);
+                const float dy=fmaxf(0.0f,margin-stackTop);
+                // Keep the name at its screen anchor while the bubble and notices fit above it.
+                hy+=dy; panelTop+=dy; panelBottom+=dy; bubBottom+=dy;
+                const float width=px(wS);
+                panelLeft=fmaxf(margin,fminf((float)vw-margin-width,panelLeft));
+            }
+
+            // Notices stay visible while riding, independently of the name's on/off-board fade.
+            // Use the same native text pool, above the name (and above an open chat panel).
+            float trickA = 1.0f;
+            const float fadeStart = T.maxDistCm * T.fadeDistFrac;
+            if (it.distCm > fadeStart && T.maxDistCm > fadeStart)
+                trickA = (T.maxDistCm - it.distCm) / (T.maxDistCm - fadeStart);
+            for (int j=0; j<it.trickCount && j<trickfeed::kLines; ++j) {
+                const auto& l=it.tricks[j];
+                const int ts = (int)((float)size * l.scale + 0.5f);
+                const uint32_t key=0x74000000u + (uint32_t)it.peerId*trickfeed::kLines + (uint32_t)j;
+                Slot* s=claim(key,kZoneName,cls,gi,&made);
+                if (!s) continue;
+                style(*s,ts<6 ? 6 : ts,rgba(1,1,1,l.alpha*trickA),0.0f);
+                align(*s,0.5f,1.0f); say(*s,l.text);
+                const float bottom=haveBubble ? panelTop-lineH : hy-lineH;
+                place(*s,cx,bottom-px((float)size*0.25f)-lineH*l.row);
+                showIt(*s,true); drawn++;
+            }
+
             // ---- the name. Over the head normally; at the BUBBLE'S TOP-LEFT when there is one, so
             // the two read as one object rather than as a label parked under a panel.
             if (nameA > 0.01f) {
                 Slot* s = claim(hashOf(it.name, kLaneName), kZoneName, cls, gi, &made);
                 if (s) {
                     style(*s, size, rgba(kNameR, kNameG, kNameB, nameA), 0.0f);
-                    if (haveBubble) {
+                    if (haveBubble && !it.edge) {
                         align(*s, 0.0f, 1.0f);              // by its bottom-LEFT, on the panel's corner
                         say(*s, it.name);
                         place(*s, panelLeft + px(kBubblePadX), panelTop);

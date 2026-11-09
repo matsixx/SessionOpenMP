@@ -75,6 +75,9 @@ their skater on yours, with the real surface type and parameters.
 ## Talking
 
 * **Player nameplates** above each skater, with a distance setting (0.7.0b).
+* **Trick notices above player names** (unreleased). The owner's original trick HUD supplies the final
+text; other players see up to four white notices above the blue name. New notices push older ones up
+and shrink them without restarting their fade.
 * **Chat**, appearing as a speech bubble over the speaker (0.7.0b), with a **typing indicator** while
 someone is composing (0.9.0b) and notices when players join or leave a session (0.8.3b).
 * **Multiplayer name** of your own, separate from your profile name, with a filter.

@@ -175,6 +175,7 @@ set(UE4SS_LIB "${CMAKE_SOURCE_DIR}/third_party/ue4ss/UE4SS.lib" CACHE FILEPATH "
 
 if(EXISTS "${UE4SS_LIB}")
     add_library(omp_mod SHARED src/loader/ue4ss_mod.cpp)
+    target_sources(omp_mod PRIVATE src/game/trick_display.cpp src/session/trick_notices.cpp)
     set_target_properties(omp_mod PROPERTIES
         OUTPUT_NAME "main"
         MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")          # /MD -- must match UE4SS

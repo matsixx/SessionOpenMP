@@ -874,6 +874,10 @@ void OnPacket(int peerIdx, const uint8_t* data, int len, uint64_t nowUs) {
 }
 
 int PeerSlots() { return kMaxPeers; }
+uint64_t PeerPlaybackUs(int peerIdx) {
+    for (const auto& s : g_slots) if (s.used && s.peerIdx == peerIdx && !s.away) return s.stream.playbackUs();
+    return 0;
+}
 bool PeerAt(int slot, char* nameOut, int nameCap, void** proxyActorOut, int* peerIdOut) {
     if (slot < 0 || slot >= kMaxPeers) return false;
     const Slot& s = g_slots[slot];

@@ -68,6 +68,10 @@ Not wired into the build: it needs the PDB, which only the Epic install ships.
 
 ### `omp_looptest` — replication core
 
+Also checks the completed-trick notice codec and history: truncated/malformed packets, UTF-8,
+duplicate versus identical consecutive tricks, future-event gating, independent expiry, queue bounds,
+and full-QPC versus snapshot clocks including timestamp wrap.
+
 Simulates a skater at 60 Hz through five network profiles (clean, internet, relayed, 5% loss,
 bursty) and judges the prediction residual, then round-trips every wire structure through the codec
 and compares field by field. Catches clock drift, interpolation errors, and any encode/decode

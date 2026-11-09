@@ -35,6 +35,7 @@
 // scale is set, and only the render thread knows the second one.
 #pragma once
 #include <stdint.h>
+#include "../replication/trickfeed.h"
 
 struct NameplateTuning {
     bool  enabled      = true;
@@ -72,6 +73,10 @@ NameplateTuning& Nameplates_Tuning();
 // rather than sent as an event: the render thread then holds no state that could get out of step with
 // who is actually here.
 struct NameplateItem {
+    bool     edge = false; // keep the complete name/trick stack within the viewport
+    int      peerId = -1; // identity, never the display name
+    int      trickCount = 0;
+    omp::trickfeed::Line tricks[omp::trickfeed::kLines];
     char     name[32];
     float    x, y;
     float    distCm;
