@@ -173,6 +173,23 @@ matches zero places fails loudly; one that matches two is worse, and it catches 
 
 ## Reverse engineering
 
+### Completed trick notices
+
+`game/trick_display` observes the original `UTrickDisplayTextWidget` text setter. It copies the final
+localized UTF-8 string while its FText argument is valid, using the game's `FText::ToString` accessor;
+animation resource names and SetTrick are not completion signals. Pooled MP widgets are excluded,
+including during construction, so drawing a notice cannot echo it back onto the network. Capture is
+game-thread-only and disabled outside an armed session and during local replay playback.
+
+`session/trick_notices` uses the existing versioned mod channel `sessionopenmp.trick-notices.v1`,
+reliable, only between peers announcing the same channel. No snapshot layout or wire version changes.
+Events carry a serial, sender time, bounded duration and bounded UTF-8 text. `replication/trickfeed.h`
+owns validation, duplicate rejection, bounded history and presentation timing. Sampling uses the
+remote Stream's playback clock and the snapshot clock's 32-bit/250-us period, never local arrival time.
+Events are not replay history and are not saved to .ompsync. Channel departures and local world/session
+changes clear the queues. Remote notices are drawn through game_hud's existing native text pool, with
+the ImGui nameplate surface as fallback. See [trick-nameplates.md](trick-nameplates.md).
+
 The mod talks to a shipped, optimised game binary. Function addresses come from byte signatures
 built from the game's own code; struct offsets come from the shipped PDB where one exists and from
 disassembly where it does not.
@@ -185,3 +202,12 @@ Two habits that repeatedly turn out to matter:
 - **Measure the caller.** Identify which overload or call site you are in from the return address
   and from what the function body actually reads — not from what a disassembled call site appears to
   pass. On MSVC x64 several distinct types are passed identically.
+
+### Always-visible name anchors
+
+The optional `MPNAME_SCREEN` mode projects off-screen peers from the local player's existing
+`GetProjectionData` ABI. `game/name_projection.h` holds the game-free signed matrix math used by
+both that path and the loop rig. Only screen coordinates and distance enter `NameplateItem`; native
+widgets and the ImGui fallback each inset the name/trick stack for their own viewport and font.
+The publisher keeps the original Name distance rejection before creating an item. `ShowTricks` is
+a local persisted display preference and does not change capture, channel traffic or wire versions.

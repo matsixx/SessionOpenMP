@@ -381,8 +381,12 @@ static uint64_t  g_otherOpenKey = 0;
 static uint8_t   g_namesOpenRow[0x90];                  // "Player names", now on PG_OTHER
 static uint64_t  g_namesOpenKey = 0;
 static uint8_t   g_nameModeRow[0x90];
-static FTextBlob g_nameModeOpts[3];
+static FTextBlob g_nameModeOpts[4];
 static uint64_t  g_nameModeKey = 0;
+static uint8_t g_showTricksRow[0x90];
+static FTextBlob g_showTricksOpts[2];
+static uint64_t g_showTricksKey = 0;
+static int g_showTricksAt = -1;
 static uint8_t   g_nameDistRow[0x90], g_bubbleDistRow[0x90], g_bubbleTextRow[0x90], g_nameTextRow[0x90];
 static uint64_t  g_nameDistKey = 0, g_bubbleDistKey = 0, g_bubbleTextKey = 0, g_nameTextKey = 0;
 // Widget indices within the LAST build, so the current values can be stamped once the whole rebuild
@@ -915,12 +919,17 @@ static void buildRows() {
                             "cannot ride it. Only on your end; they are not told.",
                             kObjOpts, 2, &g_objKey, g_objOpts))
             g_objKey = 0;
-        static const char* kModeOpts[3] = { "Off", "Off board only", "Always" };
+        static const char* kModeOpts[4] = { "Off", "Off board only", "Always", "Always on Screen" };
         if (!buildOptionRow(g_nameModeRow, "OmpNameMode", "Show names",
                             "When to show a player's name above their head. Off board only keeps "
-                            "your screen clear while you skate. Chat bubbles are not affected.",
-                            kModeOpts, 3, &g_nameModeKey, g_nameModeOpts))
+                            "your screen clear while you skate. Always on Screen keeps names at the screen edge "
+                            "when out of view, within Name distance.",
+                            kModeOpts, 4, &g_nameModeKey, g_nameModeOpts))
             g_nameModeKey = 0;
+        static const char* kTricksOpts[2] = { "Off", "On" };
+        if (!buildOptionRow(g_showTricksRow, "OmpShowTricks", "Show Tricks",
+                            "Show completed tricks above player names.",
+                            kTricksOpts, 2, &g_showTricksKey, g_showTricksOpts)) g_showTricksKey = 0;
         // Sliders are built through the same helper the guest seam uses -- the item struct is just
         // the parameter list. Units are METRES: the game prints a slider with "%d", so a range has to
         // be one whose integers mean something.
@@ -1637,6 +1646,11 @@ static const TArrayHdr* chooseArray(void* page, const TArrayHdr* items, TArrayHd
             *(int32_t*)(g_nameModeRow + off::kItemMultiStart) = MpPrefs_NameMode();
             g_nameModeAt = n; add(g_nameModeRow, true);
         }
+        g_showTricksAt = -1;
+        if (g_showTricksKey) {
+            *(int32_t*)(g_showTricksRow + off::kItemMultiStart) = MpPrefs_ShowTricks() ? 1 : 0;
+            g_showTricksAt = n; add(g_showTricksRow, true);
+        }
         if (g_nameDistKey)   { g_nameDistAt   = n; add(g_nameDistRow, true); }
         if (g_nameTextKey)   { g_nameTextAt   = n; add(g_nameTextRow, true); }
         if (g_bubbleDistKey) { g_bubbleDistAt = n; add(g_bubbleDistRow, true); }
@@ -1896,7 +1910,7 @@ static void stampValues(void* page) {
     }
     // The player-names page, same argument: a slider's value can ONLY live on the widget, and the
     // definition's option index does not survive DeserializePage.
-    if (g_nameModeAt >= 0 || g_nameDistAt >= 0 || g_bubbleDistAt >= 0) {
+    if (g_nameModeAt >= 0 || g_showTricksAt >= 0 || g_nameDistAt >= 0 || g_bubbleDistAt >= 0) {
         const TArrayHdr* pw = (const TArrayHdr*)((uint8_t*)page + off::kPageItemWidgets);
         auto widgetAt = [&](int i) -> void* {
             return (pw->data && i >= 0 && i < pw->num) ? ((void**)pw->data)[i] : nullptr;
@@ -1907,6 +1921,9 @@ static void stampValues(void* page) {
         };
         if (S.MenuMultiSetIndex)
             if (void* w = widgetAt(g_nameModeAt)) S.MenuMultiSetIndex(w, MpPrefs_NameMode());
+        if (S.MenuMultiSetIndex)
+            if (void* w = widgetAt(g_showTricksAt)) S.MenuMultiSetIndex(w, MpPrefs_ShowTricks() ? 1 : 0);
+        g_showTricksAt = -1;
         if (S.MenuProgressSetPct) {
             if (void* w = widgetAt(g_nameDistAt))
                 S.MenuProgressSetPct(w, pct(MpPrefs_NameDistM(), MPNAME_DIST_MIN, MPNAME_DIST_MAX));
@@ -2652,6 +2669,10 @@ static bool handleValueChange(void* params, bool isSlider) {
         // The player-names page. First-party rows, matched by key like the privacy toggle. The
         // setters no-op on an unchanged value, so an engine echo that slips past g_rebuilding
         // cannot churn the settings file either.
+        if (g_showTricksKey && k == g_showTricksKey && !isSlider) {
+            MpPrefs_SetShowTricks(*(const int32_t*)((const uint8_t*)params + off::kChangeParamsNew) != 0);
+            return true;
+        }
         if (g_nameModeKey && k == g_nameModeKey && !isSlider) {
             MpPrefs_SetNameMode(*(const int32_t*)((const uint8_t*)params + off::kChangeParamsNew));
             return true;

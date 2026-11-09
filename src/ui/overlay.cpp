@@ -896,9 +896,12 @@ static void buildUI() {
             ImGui::Indent();
             int mode = MpPrefs_NameMode();
             ImGui::SetNextItemWidth(220.0f);
-            if (ImGui::Combo("Show names", &mode, "Off\0Off board only\0Always\0"))
+            if (ImGui::Combo("Show names", &mode, "Off\0Off board only\0Always\0Always on Screen\0"))
                 MpPrefs_SetNameMode(mode);
             ImGui::TextDisabled("Off board only keeps your screen clear while you skate.");
+
+            bool tricks = MpPrefs_ShowTricks();
+            if (ImGui::Checkbox("Show Tricks", &tricks)) MpPrefs_SetShowTricks(tricks);
 
             static int  nameD = 0;   static bool nameActive = false;
             static int  bubD  = 0;   static bool bubActive  = false;

@@ -32,6 +32,7 @@ static char     g_peerId[33] = {0};      // 32 hex chars + terminator; empty unt
 // Floating names: on while you are off your board, which is when you are looking around rather than
 // skating. Bubble range is far shorter than name range because a sentence needs much more screen than
 // a name does, and one you cannot read is just clutter.
+static bool     g_showTricks = true;
 static int      g_nameMode    = MPNAME_OFFBOARD;
 static int      g_nameDistM   = 120;
 static int      g_bubbleDistM = 35;
@@ -90,8 +91,9 @@ static void saveAll() {
     fprintf(f, "HideAddress=%d\n", g_hideAddress ? 1 : 0);
     fprintf(f, "# The release notes on the start menu: 0 off, 1 on.\n");
     fprintf(f, "ShowChangelog=%d\n", g_showChangelog ? 1 : 0);
-    fprintf(f, "# Player names above heads: 0 off, 1 only while off your board, 2 always.\n");
+    fprintf(f, "# Player names above heads: 0 off, 1 only while off your board, 2 always, 3 always on screen.\n");
     fprintf(f, "NameMode=%d\n", g_nameMode);
+    fprintf(f, "ShowTricks=%d\n", g_showTricks ? 1 : 0);
     fprintf(f, "SyncSeconds=%d\n", g_syncSeconds);
     fprintf(f, "NameDistM=%d\n", g_nameDistM);
     fprintf(f, "BubbleDistM=%d\n", g_bubbleDistM);
@@ -186,6 +188,11 @@ void MpPrefs_SetHideAddress(bool on) {
 // The nameplate settings. No generation bump: nothing about them reaches the transport, and the
 // game-thread publish reads them straight out of here every frame. Each one clamps, so a hand-edited
 // or corrupt file can never produce a slider position the menu could not have produced.
+bool MpPrefs_ShowTricks() { return g_showTricks; }
+void MpPrefs_SetShowTricks(bool on) {
+    if (on == g_showTricks) return;
+    g_showTricks = on; saveAll();
+}
 int  MpPrefs_NameMode()    { return g_nameMode; }
 int  MpPrefs_DropMode()    { return g_dropMode; }
 void MpPrefs_SetDropMode(int mode) {
@@ -291,13 +298,13 @@ int  MpPrefs_ChatPanelPct() { return g_chatPanelPct; }
 int  MpPrefs_ChatBlurPct()  { return g_chatBlurPct; }
 
 void MpPrefs_SetNameMode(int mode) {
-    mode = clampI(mode, MPNAME_OFF, MPNAME_ALWAYS);
+    mode = clampI(mode, MPNAME_OFF, MPNAME_SCREEN);
     if (mode == g_nameMode) return;                 // a no-op write must not churn the file
     g_nameMode = mode;
     saveAll();
     char m[120];
     snprintf(m, sizeof(m), "[prefs] player names: %s",
-             (mode == MPNAME_OFF) ? "off" : (mode == MPNAME_ALWAYS) ? "always" : "off board only");
+             (mode == MPNAME_SCREEN) ? "always on screen" : (mode == MPNAME_OFF) ? "off" : (mode == MPNAME_ALWAYS) ? "always" : "off board only");
     say(m);
 }
 void MpPrefs_SetNameDistM(int metres) {
@@ -367,7 +374,8 @@ void MpPrefs_Init(const char* dir, void (*logf)(const char*)) {
             // mean "stop hiding my address".
             if (!_stricmp(key, "HideAddress")) g_hideAddress = (val[0] != '0');
             else if (!_stricmp(key, "ShowChangelog")) g_showChangelog = (val[0] != '0');
-            else if (!_stricmp(key, "NameMode"))    g_nameMode    = clampI(atoi(val), MPNAME_OFF, MPNAME_ALWAYS);
+            else if (!_stricmp(key, "ShowTricks")) g_showTricks = atoi(val) != 0;
+            else if (!_stricmp(key, "NameMode"))    g_nameMode    = clampI(atoi(val), MPNAME_OFF, MPNAME_SCREEN);
             else if (!_stricmp(key, "SyncSeconds")) g_syncSeconds = clampI(atoi(val), MPSYNC_SEC_MIN, MPSYNC_SEC_MAX);
             else if (!_stricmp(key, "NameDistM"))   g_nameDistM   = clampI(atoi(val), MPNAME_DIST_MIN, MPNAME_DIST_MAX);
             else if (!_stricmp(key, "BubbleDistM")) g_bubbleDistM = clampI(atoi(val), MPBUBBLE_DIST_MIN, MPBUBBLE_DIST_MAX);

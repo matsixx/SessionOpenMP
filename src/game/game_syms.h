@@ -283,6 +283,8 @@ using WidgetCreateFn    = void* (*)(void* worldContext, void* widgetClass, void*
 using WidgetAddViewFn   = void  (*)(void* userWidget, int zOrder);                               // UUserWidget::AddToViewport
 using WidgetTreeFindFn  = void* (*)(void* widgetTree, const void* nameFName);                    // UWidgetTree::FindWidget
 using TextSetTextFn     = void  (*)(void* textBlock, const void* fText);                         // UTextBlock::SetText
+// FText::ToString() const -> borrowed const FString&; do not free or retain it.
+using TextToStringFn    = const void* (*)(const void* text);
 using WidgetRemoveFn    = void  (*)(void* userWidget);                                           // UUserWidget::RemoveFromParent
 // Placing a widget that was added to the VIEWPORT. FVector2D is two floats and goes in a register
 // pair, so it is passed as a packed 8-byte value, not by pointer.
@@ -545,6 +547,7 @@ struct Syms {
     WidgetAddViewFn      WidgetAddToViewport= nullptr;
     WidgetTreeFindFn     WidgetTreeFind     = nullptr;
     TextSetTextFn        TextBlockSetText   = nullptr;
+    TextToStringFn       TextToString      = nullptr;
     WidgetRemoveFn       WidgetRemoveParent = nullptr;
     WidgetVec2Fn         WidgetSetPosInVp   = nullptr;
     WidgetVec2NoFlagFn   WidgetSetSizeInVp  = nullptr;
@@ -971,6 +974,18 @@ namespace off {
     // the first object of ANY class with that name -- so the SENDER chooses the type unless it is
     // checked. These make that check possible.
     constexpr int kObjClassPrivate    = 0x10;    // UObjectBase::ClassPrivate (UClass*)
+    // ProjectToScreen's ULocalPlayer projection path (Steam RVA 0x2e966e0).
+    constexpr int kPcLocalPlayer       = 0x298; // APlayerController::Player
+    constexpr int kLocalViewportClient = 0x70;  // ULocalPlayer::ViewportClient
+    constexpr int kClientViewport      = 0xe0;  // UGameViewportClient::Viewport
+    constexpr int kProjectionVtable    = 0x2c8; // ULocalPlayer::GetProjectionData vtable byte index
+    constexpr int kProjectionOrigin    = 0x00; // FSceneViewProjectionData::ViewOrigin
+    constexpr int kProjectionRotation  = 0x10; // FSceneViewProjectionData::ViewRotationMatrix
+    constexpr int kProjectionMatrix    = 0x50; // FSceneViewProjectionData::ProjectionMatrix
+    constexpr int kProjectionRect      = 0xa0; // FSceneViewProjectionData::ConstrainedViewRect
+    constexpr int kNoticeOuter        = 0x20;    // UObjectBase::OuterPrivate
+    constexpr int kNoticeText         = 0x260;   // UTrickDisplayTextWidget::_text
+    constexpr int kNoticeDuration     = 0x29c;   // UTrickDisplayTextWidget::_displayTextParams.Duration
     constexpr int kStructSuperStruct  = 0x40;    // UStruct::SuperStruct -- the class chain walk
     constexpr int kDbFlipTricks       = 0x2c0;   // UTricksDatabase::_flipTricks
                                                  // TArray<UFlipTrickDefinition const*>, Num at +0x2c8
@@ -1396,6 +1411,8 @@ bool  ViewportSize(int* outW, int* outH);
 // A world point in VIEWPORT pixels, plus its distance from the camera in cm. False when the point is
 // behind the camera or the view cannot be resolved -- the caller draws nothing rather than guessing.
 bool  ProjectWorldToViewport(const float world[3], float outPx[2], float* outDistCm);
+// Signed camera-space direction for the optional off-screen name mode.
+bool  ProjectNameToEdge(const float world[3], float outPx[2], float* outDistCm);
 // How high above an actor's origin its head is: the root capsule's own half-height (UCapsuleComponent
 // +0x468) plus `headroomCm`. Measured rather than assumed, so it is right for whatever capsule the
 // skater actually has -- with a plain fallback if the root is not a capsule or reads implausibly.

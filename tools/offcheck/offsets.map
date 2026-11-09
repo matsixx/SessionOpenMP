@@ -1,5 +1,9 @@
 # offsets.map -- what each entry of the off:: namespace in src/game/game_syms.h IS.
 #
+# Trick HUD capture uses the same Duration as game_hud.cpp, and UObject's standard outer chain.
+kNoticeOuter                  UObjectBase::OuterPrivate
+kNoticeText                   UTrickDisplayTextWidget::_text
+kNoticeDuration               UTrickDisplayTextWidget::_displayTextParams.Duration
 #   <constant>            <Class::member>     the PDB must agree this member is at that offset
 #   <constant>            -                   deliberately NOT a struct offset: a stride, an enum
 #                                             value, an index, or a field of a type the PDB does not
@@ -748,3 +752,13 @@ AD_HIT_PITCH0                  USkateboardAudioDataAsset::_minimumPitchBoardHitS
 HIT_PHYSMAT                    FHitResult::PhysMaterial
 PM_SURFACE                     UPhysicalMaterial::SurfaceType
 QP_RETURN_PM                   FCollisionQueryParams::bReturnPhysicalMaterial
+
+# Always-on-screen names: engine projection ABI, verified from Steam ProjectToScreen.
+kPcLocalPlayer                 APlayerController::Player
+kLocalViewportClient           ULocalPlayer::ViewportClient
+kClientViewport                UGameViewportClient::Viewport
+kProjectionVtable              -
+kProjectionOrigin              FSceneViewProjectionData::ViewOrigin
+kProjectionRotation            FSceneViewProjectionData::ViewRotationMatrix
+kProjectionMatrix              FSceneViewProjectionData::ProjectionMatrix
+kProjectionRect                FSceneViewProjectionData::ConstrainedViewRect

@@ -48,7 +48,7 @@ void MpPrefs_SetShowChangelog(bool on);
 // takes effect immediately and there is exactly one source of truth.
 // Distances are in METRES, not centimetres, because the pause menu draws them on a slider and the
 // game prints a slider's value with "%d" -- the units have to be ones whose integers mean something.
-enum { MPNAME_OFF = 0, MPNAME_OFFBOARD = 1, MPNAME_ALWAYS = 2 };
+enum { MPNAME_OFF = 0, MPNAME_OFFBOARD = 1, MPNAME_ALWAYS = 2, MPNAME_SCREEN = 3 };
 // How far back a synced replay reaches, in seconds. Every snapshot of a peer's history carries a
 // whole skeleton, so the length is what the transfer costs: 15 s is a trick, 80 s is mostly footage
 // nobody scrubs back to. The REQUESTER's setting is the one that counts -- it is their wait.
@@ -58,6 +58,8 @@ enum { MPSYNC_SEC_MIN = 0, MPSYNC_SEC_MAX = 600, MPSYNC_SEC_DEFAULT = 30 };
 int  MpPrefs_SyncSeconds();
 void MpPrefs_SetSyncSeconds(int seconds);
 
+bool MpPrefs_ShowTricks();
+void MpPrefs_SetShowTricks(bool on);
 int  MpPrefs_NameMode();                 // MPNAME_* -- default MPNAME_OFFBOARD
 void MpPrefs_SetNameMode(int mode);
 int  MpPrefs_NameDistM();                // how far away a name is still drawn
